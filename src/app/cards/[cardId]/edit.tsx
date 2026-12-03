@@ -116,7 +116,7 @@ export default function EditCardScreen() {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: 'Edición de Tarjeta',
+      title: 'Edición de tarjeta',
       headerBackVisible: false,
       headerLeft: () => <BackLink />,
     });
@@ -254,7 +254,7 @@ export default function EditCardScreen() {
           contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}
           keyboardShouldPersistTaps="handled">
           <View style={styles.section}>
-            <ThemedText type="smallBold">Anverso</ThemedText>
+            <ThemedText type="heading">Anverso</ThemedText>
             <TextInput
               value={front}
               onChangeText={setFront}
@@ -266,7 +266,7 @@ export default function EditCardScreen() {
             />
           </View>
           <View style={styles.section}>
-            <ThemedText type="smallBold">Reverso</ThemedText>
+            <ThemedText type="heading">Reverso</ThemedText>
             <TextInput
               value={back}
               onChangeText={setBack}
@@ -278,7 +278,7 @@ export default function EditCardScreen() {
             />
           </View>
           <View style={styles.section}>
-            <ThemedText type="smallBold">Etiquetas</ThemedText>
+            <ThemedText type="heading">Etiquetas</ThemedText>
             <View style={styles.chips}>
               {rowTags.map((tag) => (
                 <FilterChipButton
@@ -297,7 +297,7 @@ export default function EditCardScreen() {
             </View>
           </View>
           <View style={styles.section}>
-            <ThemedText type="smallBold">Mazos</ThemedText>
+            <ThemedText type="heading">Mazos</ThemedText>
             <View style={styles.chips}>
               {rowDecks.map((deck) => (
                 <FilterChipButton

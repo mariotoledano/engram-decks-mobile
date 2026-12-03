@@ -23,7 +23,13 @@ interface StudyCardProps {
   onNext: () => void;
 }
 
-export function StudyCard({ card, canGoPrevious, canGoNext, onPrevious, onNext }: StudyCardProps) {
+export function StudyCard({
+  card,
+  canGoPrevious,
+  canGoNext,
+  onPrevious,
+  onNext,
+}: StudyCardProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const rotation = useSharedValue(0);
@@ -111,8 +117,8 @@ export function StudyCard({ card, canGoPrevious, canGoNext, onPrevious, onNext }
         }
       });
 
-    const tap = Gesture.Tap().onEnd(() => {
-      if (committed.value) {
+    const tap = Gesture.Tap().onEnd((_event, success) => {
+      if (!success || committed.value) {
         return;
       }
       turn(1);
@@ -163,11 +169,11 @@ export function StudyCard({ card, canGoPrevious, canGoNext, onPrevious, onNext }
   const navigable = canGoPrevious || canGoNext;
   const hint = navigable
     ? face === 'front'
-      ? 'Toca la carta para ver el reverso. Toca el borde izquierdo o desliza a la derecha para la anterior, y el borde derecho o desliza a la izquierda para la siguiente.'
-      : 'Toca la carta para ver el anverso. Toca el borde izquierdo o desliza a la derecha para la anterior, y el borde derecho o desliza a la izquierda para la siguiente.'
+      ? 'Toca la tarjeta para ver el reverso. Desliza a la derecha para la anterior y a la izquierda para la siguiente.'
+      : 'Toca la tarjeta para ver el anverso. Desliza a la derecha para la anterior y a la izquierda para la siguiente.'
     : face === 'front'
-      ? 'Toca la carta para ver el reverso.'
-      : 'Toca la carta para ver el anverso.';
+      ? 'Toca la tarjeta para ver el reverso.'
+      : 'Toca la tarjeta para ver el anverso.';
 
   return (
     <GestureDetector gesture={gesture}>
@@ -176,6 +182,18 @@ export function StudyCard({ card, canGoPrevious, canGoNext, onPrevious, onNext }
         accessibilityRole="button"
         accessibilityLabel={face === 'front' ? card.front : card.back}
         accessibilityHint={hint}
+        accessibilityActions={[
+          ...(canGoPrevious ? [{ name: 'previous', label: 'Tarjeta anterior' }] : []),
+          ...(canGoNext ? [{ name: 'next', label: 'Tarjeta siguiente' }] : []),
+        ]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'previous' && canGoPrevious) {
+            onPrevious();
+          }
+          if (event.nativeEvent.actionName === 'next' && canGoNext) {
+            onNext();
+          }
+        }}
         collapsable={false}
         style={[styles.card, { backgroundColor: theme.backgroundElement }, dragStyle]}>
         <Animated.View

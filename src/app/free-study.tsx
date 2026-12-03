@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CardCountSlider } from '@/components/card-count-slider';
@@ -8,6 +8,7 @@ import { ErrorView } from '@/components/error-view';
 import { DeckIcon, TagIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
 import { PrimaryButton } from '@/components/primary-button';
+import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -25,43 +26,6 @@ import {
   type StudySource,
 } from '@/utils/free-study';
 import { requestErrorMessage } from '@/utils/request-feedback';
-
-interface SearchBarProps {
-  value: string;
-  onChange: (value: string) => void;
-}
-
-function SearchBar({ value, onChange }: SearchBarProps) {
-  const theme = useTheme();
-
-  return (
-    <ThemedView type="backgroundElement" style={[styles.searchRow, { borderColor: theme.line }]}>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder="Buscar etiquetas y mazos"
-        placeholderTextColor={theme.textSecondary}
-        accessibilityLabel="Buscar etiquetas y mazos"
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        style={[styles.input, { color: theme.text }]}
-      />
-      {value.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Borrar búsqueda"
-          onPress={() => onChange('')}
-          hitSlop={Spacing.two}
-          style={styles.clear}>
-          <ThemedText type="smallBold" themeColor="textSecondary">
-            ×
-          </ThemedText>
-        </Pressable>
-      ) : null}
-    </ThemedView>
-  );
-}
 
 export default function FreeStudyScreen() {
   const theme = useTheme();
@@ -155,16 +119,22 @@ export default function FreeStudyScreen() {
       ) : (
         <>
           <View style={styles.body}>
-            <ThemedText type="smallBold">Número de tarjetas</ThemedText>
+            <ThemedText type="heading">Número de tarjetas</ThemedText>
             <View style={styles.sliderRow}>
               <CardCountSlider value={count} onChange={setCount} />
-              <ThemedText type="smallBold" style={styles.count}>
+              <ThemedText type="heading" style={styles.count}>
                 {count}
               </ThemedText>
               <DeckIcon color={theme.text} size={18} />
             </View>
-            <ThemedText type="smallBold">Etiquetas y Mazos</ThemedText>
-            <SearchBar value={query} onChange={setQuery} />
+            <ThemedText type="heading">Etiquetas y Mazos</ThemedText>
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder="Buscar etiquetas y mazos"
+              accessibilityLabel="Buscar etiquetas y mazos"
+              clearLabel="Borrar búsqueda"
+            />
             {error ? (
               <ThemedView type="backgroundElement" style={styles.banner}>
                 <ThemedText>{error}</ThemedText>
@@ -255,27 +225,6 @@ const styles = StyleSheet.create({
   count: {
     minWidth: 24,
     textAlign: 'right',
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingLeft: Spacing.three,
-  },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    lineHeight: 24,
-    paddingVertical: Spacing.two,
-  },
-  clear: {
-    minWidth: 48,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   banner: {
     borderRadius: Spacing.three,

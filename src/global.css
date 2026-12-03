@@ -1,3 +1,13 @@
+[data-search-field='true']:focus-within {
+  border-color: var(--engram-accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--engram-accent) 22%, transparent);
+}
+
+[data-search-field='true'] input:focus,
+[data-search-field='true'] textarea:focus {
+  outline: none;
+}
+
 :root {
   --font-display:
     Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,

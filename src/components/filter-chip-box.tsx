@@ -24,6 +24,7 @@ interface FilterChipBoxProps {
   emptyLabel: string;
   error?: string | null;
   height?: number;
+  fill?: boolean;
   onPress: (key: string) => void;
   onRetry?: () => void;
 }
@@ -32,13 +33,40 @@ export function FilterChipButton({
   chip,
   Icon,
   onPress,
+  interactive = true,
 }: {
   chip: FilterChip;
   Icon: (props: IconProps) => ReactNode;
   onPress: (key: string) => void;
+  interactive?: boolean;
 }) {
   const theme = useTheme();
   const ChipIcon = chip.Icon ?? Icon;
+  const chipStyle = [
+    styles.chip,
+    {
+      backgroundColor: chip.selected ? theme.backgroundSelected : theme.background,
+      borderColor: chip.selected ? theme.accent : theme.line,
+    },
+  ];
+  const content = (
+    <>
+      <View style={styles.chipIcon}>
+        <ChipIcon color={chip.selected ? theme.accent : theme.textSecondary} size={16} />
+      </View>
+      <ThemedText type="small" numberOfLines={1} ellipsizeMode="tail" style={styles.chipLabel}>
+        {chip.label}
+      </ThemedText>
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <View accessibilityLabel={chip.accessibilityLabel} accessibilityState={{ selected: chip.selected }} style={chipStyle}>
+        {content}
+      </View>
+    );
+  }
 
   return (
     <Pressable
@@ -46,19 +74,8 @@ export function FilterChipButton({
       accessibilityState={{ selected: chip.selected }}
       accessibilityLabel={chip.accessibilityLabel}
       onPress={() => onPress(chip.key)}
-      style={[
-        styles.chip,
-        {
-          backgroundColor: chip.selected ? theme.backgroundSelected : theme.background,
-          borderColor: chip.selected ? theme.accent : theme.line,
-        },
-      ]}>
-      <View style={styles.chipIcon}>
-        <ChipIcon color={chip.selected ? theme.accent : theme.textSecondary} size={16} />
-      </View>
-      <ThemedText type="small" numberOfLines={1} ellipsizeMode="tail" style={styles.chipLabel}>
-        {chip.label}
-      </ThemedText>
+      style={chipStyle}>
+      {content}
     </Pressable>
   );
 }
@@ -70,6 +87,7 @@ export function FilterChipBox({
   emptyLabel,
   error,
   height,
+  fill = false,
   onPress,
   onRetry,
 }: FilterChipBoxProps) {
@@ -80,7 +98,13 @@ export function FilterChipBox({
   ));
 
   return (
-    <ThemedView type="backgroundElement" style={[styles.box, { borderColor: theme.line, height: height ?? CHIP_BOX_HEIGHT }]}>
+    <ThemedView
+      type="backgroundElement"
+      style={[
+        styles.box,
+        { borderColor: theme.line },
+        fill ? styles.boxFill : { height: height ?? CHIP_BOX_HEIGHT },
+      ]}>
       <ScrollView
         style={[styles.boxScroll, Platform.OS === 'web' ? webVerticalScroll : null]}
         contentContainerStyle={styles.chips}
@@ -113,10 +137,13 @@ const webVerticalScroll = { overflowY: 'scroll' } as ViewStyle;
 
 const styles = StyleSheet.create({
   box: {
-    height: CHIP_BOX_HEIGHT,
     borderWidth: 1,
     borderRadius: Spacing.three,
     overflow: 'hidden',
+  },
+  boxFill: {
+    flex: 1,
+    minHeight: 180,
   },
   boxScroll: {
     flex: 1,

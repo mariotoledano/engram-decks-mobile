@@ -7,26 +7,27 @@ import { SelectionChrome, selectedLift } from '@/components/selection-chrome';
 import { TagLine } from '@/components/tag-line';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Colors, Spacing } from '@/constants/theme';
+import { DeckCoverFrame, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Deck, DeckCover } from '@/types/api';
 
-const COVER_WIDTH = 64;
+const COVER_WIDTH = DeckCoverFrame.width / 2;
+const COVER_HEIGHT = DeckCoverFrame.height / 2;
 const DESCRIPTION_LINES = 3;
 
-function coverColor(cover: DeckCover | undefined): string {
+function coverColor(cover: DeckCover | undefined, fallback: string): string {
   if (cover?.type === 'COLOR' && /^#[0-9A-Fa-f]{6}$/.test(cover.value)) {
     return cover.value;
   }
-  return Colors.light.accent;
+  return fallback;
 }
 
-function DeckCoverArt({ cover }: { cover?: DeckCover }) {
+function DeckCoverArt({ cover, fallbackColor }: { cover?: DeckCover; fallbackColor: string }) {
   const [imageFailed, setImageFailed] = useState(false);
   const showImage = cover?.type === 'IMAGE' && Boolean(cover.value) && !imageFailed;
 
   return (
-    <View style={[styles.cover, { backgroundColor: coverColor(cover) }]}>
+    <View style={[styles.cover, { backgroundColor: coverColor(cover, fallbackColor) }]}>
       {showImage ? (
         <Image
           accessible={false}
@@ -49,7 +50,7 @@ interface DeckCardProps {
 }
 
 function cardCountLabel(count: number): string {
-  return count === 1 ? '1 carta' : `${count} cartas`;
+  return count === 1 ? '1 tarjeta' : `${count} tarjetas`;
 }
 
 export function DeckCard({ deck, href, onPress, selected = false }: DeckCardProps) {
@@ -90,7 +91,7 @@ export function DeckCard({ deck, href, onPress, selected = false }: DeckCardProp
 
   const copy = (
     <>
-      <ThemedText type="smallBold" numberOfLines={2}>
+      <ThemedText type="heading" numberOfLines={2}>
         {deck.name}
       </ThemedText>
       {deck.description ? (
@@ -107,7 +108,7 @@ export function DeckCard({ deck, href, onPress, selected = false }: DeckCardProp
         type={selected ? 'backgroundSelected' : 'backgroundElement'}
         style={[styles.card, selected ? selectedLift : null, pressed ? styles.pressed : null]}>
         <View style={styles.coverColumn}>
-          <DeckCoverArt cover={deck.cover} />
+          <DeckCoverArt cover={deck.cover} fallbackColor={theme.accent} />
           {canOpen ? (
             <Pressable
               accessible={false}
@@ -180,20 +181,25 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
     overflow: 'hidden',
     borderRadius: Spacing.three,
-    minHeight: 96,
+    minHeight: COVER_HEIGHT + Spacing.two * 2,
   },
   pressed: {
     opacity: 0.85,
   },
   coverColumn: {
-    width: COVER_WIDTH,
-    alignSelf: 'stretch',
+    width: COVER_WIDTH + Spacing.two,
+    paddingLeft: Spacing.two,
+    justifyContent: 'center',
   },
   cover: {
-    ...StyleSheet.absoluteFill,
+    width: COVER_WIDTH,
+    height: COVER_HEIGHT,
+    overflow: 'hidden',
+    borderRadius: Spacing.two,
   },
   image: {
-    ...StyleSheet.absoluteFill,
+    width: COVER_WIDTH,
+    height: COVER_HEIGHT,
   },
   body: {
     flex: 1,

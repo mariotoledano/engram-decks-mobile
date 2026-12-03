@@ -35,11 +35,27 @@ export default function RootLayout() {
           }}>
           <Stack.Screen name="index" options={{ title: 'Engram Decks' }} />
           <Stack.Screen
+            name="settings"
+            options={{
+              title: 'Configuración',
+              headerBackVisible: false,
+              headerLeft: () => <BackLink />,
+            }}
+          />
+          <Stack.Screen
             name="decks/index"
             options={{
               title: 'Mazos',
               headerBackVisible: false,
               headerLeft: () => <HomeBackLink />,
+            }}
+          />
+          <Stack.Screen
+            name="decks/new"
+            options={{
+              title: 'Nuevo mazo',
+              headerBackVisible: false,
+              headerLeft: () => <BackLink />,
             }}
           />
           <Stack.Screen
@@ -67,9 +83,17 @@ export default function RootLayout() {
             }}
           />
           <Stack.Screen
+            name="cards/new"
+            options={{
+              title: 'Nueva tarjeta',
+              headerBackVisible: false,
+              headerLeft: () => <BackLink />,
+            }}
+          />
+          <Stack.Screen
             name="cards/[cardId]/index"
             options={{
-              title: '',
+              title: 'Tarjeta',
               headerBackVisible: false,
               headerLeft: () => <BackLink />,
             }}
@@ -77,7 +101,7 @@ export default function RootLayout() {
           <Stack.Screen
             name="cards/[cardId]/edit"
             options={{
-              title: 'Edición de Tarjeta',
+              title: 'Edición de tarjeta',
               headerBackVisible: false,
               headerLeft: () => <BackLink />,
             }}

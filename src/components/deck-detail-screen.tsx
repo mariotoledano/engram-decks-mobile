@@ -1,11 +1,13 @@
-import { router, useLocalSearchParams, useNavigation, type Href } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, Modal, Platform, Pressable, RefreshControl, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams, useNavigation, type Href } from 'expo-router';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { FlatList, Modal, Platform, Pressable, RefreshControl, StyleSheet, TextInput, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackLink } from '@/components/back-link';
-import { CoverPicker } from '@/components/cover-picker';
+import { DeckCoverEditor, type DeckCoverEditorHandle } from '@/components/deck-cover-editor';
 import { DeckReorderCell, DeckReorderProvider, type ListFrame, type ReorderControls } from '@/components/deck-reorder';
 import { ErrorView } from '@/components/error-view';
+import { ExistingCardPicker } from '@/components/existing-card-picker';
 import { FilterChipBox, FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
 import { FlashcardRow } from '@/components/flashcard-row';
 import { PlusIcon, TagIcon } from '@/components/icons';
@@ -14,10 +16,10 @@ import { PrimaryButton } from '@/components/primary-button';
 import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { DeckCoverFrame, DEFAULT_DECK_COVER_COLOR, MaxContentWidth, Spacing } from '@/constants/theme';
+import { DEFAULT_DECK_COVER_COLOR, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getDeck, patchDeck } from '@/services/decks';
-import { listFlashcardsByDeck, reorderFlashcards } from '@/services/flashcards';
+import { linkFlashcard, listFlashcardsByDeck, reorderFlashcards, unlinkFlashcard } from '@/services/flashcards';
 import { listTags } from '@/services/tags';
 import type { Deck, DeckCover, Flashcard } from '@/types/api';
 import { filterTagNames, tagKey } from '@/utils/flashcards';
@@ -39,35 +41,77 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
-function coverColor(cover: DeckCover | undefined, fallback: string): string {
-  if (cover?.type === 'COLOR' && /^#[0-9A-Fa-f]{6}$/.test(cover.value)) {
-    return cover.value;
+function scrollTopSetter(node: object): ((this: unknown, value: number) => void) | null {
+  let current: object | null = node;
+  while (current) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, 'scrollTop');
+    if (descriptor) {
+      return typeof descriptor.set === 'function' ? descriptor.set : null;
+    }
+    current = Object.getPrototypeOf(current);
   }
-  return fallback;
+  return null;
 }
 
-function DeckCoverBanner({ cover, accessible = true }: { cover?: DeckCover; accessible?: boolean }) {
-  const theme = useTheme();
-  const [imageFailed, setImageFailed] = useState(false);
-  const showImage = cover?.type === 'IMAGE' && Boolean(cover.value) && !imageFailed;
+function pinDescriptionToStart(node: ComponentRef<typeof TextInput>) {
+  if (Platform.OS === 'web') {
+    const element = node as unknown as HTMLTextAreaElement;
+    const length = typeof element.value === 'string' ? element.value.length : 0;
+    const atEnd =
+      typeof element.selectionStart === 'number' &&
+      element.selectionStart === length &&
+      element.selectionEnd === length;
+    if (atEnd && typeof element.setSelectionRange === 'function') {
+      element.setSelectionRange(0, 0);
+    }
+    scrollTopSetter(element)?.call(element, 0);
+    return;
+  }
+  node.setSelection(0, 0);
+}
 
-  return (
-    <View
-      accessible={accessible}
-      accessibilityRole={accessible ? 'image' : undefined}
-      accessibilityLabel={accessible ? 'Portada del mazo' : undefined}
-      style={[styles.cover, { backgroundColor: coverColor(cover, theme.accent), borderColor: theme.line }]}>
-      {showImage ? (
-        <Image
-          accessible={false}
-          source={{ uri: cover.value }}
-          style={styles.coverImage}
-          resizeMode="cover"
-          onError={() => setImageFailed(true)}
-        />
-      ) : null}
-    </View>
-  );
+function mergeDeckCards(current: Flashcard[] | null, loaded: Flashcard[], stagedIds: Set<string>): Flashcard[] {
+  if (!current) {
+    return loaded;
+  }
+  const loadedById = new Map(loaded.map((card) => [card.id, card]));
+  const kept = current.flatMap((card) => {
+    if (stagedIds.has(card.id) && !loadedById.has(card.id)) {
+      return [card];
+    }
+    const fresh = loadedById.get(card.id);
+    return fresh ? [fresh] : [];
+  });
+  const known = new Set(kept.map((card) => card.id));
+  const added = loaded.filter((card) => !known.has(card.id));
+  return added.length === 0 ? kept : [...added, ...kept];
+}
+
+function placeArrivalsFirst(previous: string[] | null, loaded: Flashcard[]): Flashcard[] {
+  if (!previous) {
+    return loaded;
+  }
+  const previousIds = new Set(previous);
+  const arrived = loaded.filter((card) => !previousIds.has(card.id));
+  if (arrived.length === 0) {
+    return loaded;
+  }
+  const byId = new Map(loaded.map((card) => [card.id, card]));
+  const rest = previous.flatMap((id) => {
+    const card = byId.get(id);
+    return card ? [card] : [];
+  });
+  return [...arrived, ...rest];
+}
+
+function orderAfterMembershipEdits(
+  saved: string[],
+  stagedIds: Set<string>,
+  detachedIds: Set<string>,
+  linkedIds: string[],
+): string[] {
+  const base = saved.filter((id) => !detachedIds.has(id) && !stagedIds.has(id));
+  return [...base, ...linkedIds];
 }
 
 function TagChip({ label }: { label: string }) {
@@ -100,14 +144,21 @@ interface DeckDetailScreenProps {
   editable?: boolean;
 }
 
+const SMALL_SCREEN_HEIGHT = 960;
+
 export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const theme = useTheme();
   const navigation = useNavigation();
+  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ deckId: string }>();
   const deckId = routeParam(params.deckId);
   const formReady = useRef(false);
+  const hasLoaded = useRef(false);
   const orderDirty = useRef(false);
   const savedOrder = useRef<string[] | null>(null);
+  const stagedIds = useRef<Set<string>>(new Set());
+  const detachedRef = useRef<Set<string>>(new Set());
   const listRef = useRef<FlatList<Flashcard>>(null);
   const listFrame = useRef<ListFrame>({ top: 0, height: 0 });
   const listNode = useRef<LayoutChangeEvent['target'] | null>(null);
@@ -120,8 +171,11 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const [cards, setCards] = useState<Flashcard[] | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const coverEditor = useRef<DeckCoverEditorHandle>(null);
   const [cover, setCover] = useState<DeckCover | undefined>(undefined);
-  const [coverOpen, setCoverOpen] = useState(false);
+  const [coverColumnHeight, setCoverColumnHeight] = useState(0);
+  const [titleHeight, setTitleHeight] = useState(0);
+  const [descriptionLabelHeight, setDescriptionLabelHeight] = useState(0);
   const [rowTags, setRowTags] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [catalog, setCatalog] = useState<string[] | null>(null);
@@ -135,6 +189,8 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [cardsError, setCardsError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [detachedIds, setDetachedIds] = useState<Set<string>>(new Set());
+  const [pickerOpen, setPickerOpen] = useState(false);
   const matchingTags = useMemo(() => filterTagNames(catalog ?? [], tagQuery), [catalog, tagQuery]);
   const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
   const visibleTags = useMemo(() => {
@@ -155,13 +211,15 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     catalog === null ? 'Cargando etiquetas…' : catalog.length === 0 ? 'No hay etiquetas' : 'Nada coincide con la búsqueda';
   const shownTags = editable ? rowTags : (deck?.tags ?? []);
 
+  const pinSaveActions = editable && windowHeight < SMALL_SCREEN_HEIGHT;
+
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: editable ? 'Edición de mazo' : '',
+      title: editable ? 'Edición de mazo' : (deck?.name ?? ''),
       headerBackVisible: false,
       headerLeft: () => <BackLink />,
     });
-  }, [editable, navigation]);
+  }, [deck?.name, editable, navigation]);
 
   const load = useCallback(async (loadMode: 'initial' | 'refresh') => {
     if (loadMode === 'initial') {
@@ -192,9 +250,24 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
         setError(requestErrorMessage(deckResult.reason));
       }
       if (cardsResult.status === 'fulfilled') {
-        if (!(editable && orderDirty.current)) {
-          setCards(cardsResult.value);
-          savedOrder.current = cardsResult.value.map((card) => card.id);
+        const loadedCards = cardsResult.value;
+        const keepLocal = editable && (orderDirty.current || stagedIds.current.size > 0);
+        if (keepLocal) {
+          setCards((current) => mergeDeckCards(current, loadedCards, stagedIds.current));
+        } else {
+          setCards(placeArrivalsFirst(savedOrder.current, loadedCards));
+          savedOrder.current = loadedCards.map((card) => card.id);
+        }
+        if (editable) {
+          const present = new Set(loadedCards.map((card) => card.id));
+          setDetachedIds((current) => {
+            const next = new Set([...current].filter((id) => present.has(id) || stagedIds.current.has(id)));
+            if (next.size === current.size && [...next].every((id) => current.has(id))) {
+              return current;
+            }
+            detachedRef.current = next;
+            return next;
+          });
         }
         setCardsError(null);
       } else {
@@ -214,9 +287,13 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     }
   }, [deckId, editable]);
 
-  useEffect(() => {
-    void load('initial');
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      const mode = hasLoaded.current ? 'refresh' : 'initial';
+      hasLoaded.current = true;
+      void load(mode);
+    }, [load]),
+  );
 
   const retry = useCallback(() => {
     void load(deck === null ? 'initial' : 'refresh');
@@ -251,9 +328,82 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     [rowTags, saving, selectedTags, visibleTags],
   );
 
-  const chooseCover = useCallback((next: DeckCover) => {
-    setCover(next);
-    setCoverOpen(false);
+  const descriptionSectionHeight =
+    editable && coverColumnHeight > 0 && titleHeight > 0 ? Math.max(0, coverColumnHeight - titleHeight - Spacing.three) : 0;
+  const descriptionInputHeight =
+    descriptionSectionHeight > 0 && descriptionLabelHeight > 0
+      ? Math.max(0, descriptionSectionHeight - descriptionLabelHeight - Spacing.two)
+      : 0;
+  const descriptionInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const descriptionFocused = useRef(false);
+
+  useEffect(() => {
+    descriptionFocused.current = false;
+  }, [deckId]);
+
+  useEffect(() => {
+    if (!editable || descriptionInputHeight <= 0) {
+      return;
+    }
+    let frames = 0;
+    let frame = 0;
+    const pinTop = () => {
+      if (descriptionFocused.current) {
+        return;
+      }
+      const node = descriptionInput.current;
+      if (!node) {
+        return;
+      }
+      pinDescriptionToStart(node);
+      frames += 1;
+      if (frames < 8) {
+        frame = requestAnimationFrame(pinTop);
+      }
+    };
+    pinTop();
+    return () => cancelAnimationFrame(frame);
+  }, [deckId, descriptionInputHeight, editable]);
+
+  const onCoverColumnLayout = useCallback((height: number) => {
+    setCoverColumnHeight((current) => (current === height ? current : height));
+  }, []);
+  const rememberHeight = useCallback((apply: (height: number) => void) => (event: LayoutChangeEvent) => {
+    const next = Math.round(event.nativeEvent.layout.height);
+    apply(next);
+  }, []);
+
+  const toggleLink = useCallback(
+    (id: string) => {
+      if (saving) {
+        return;
+      }
+      setDetachedIds((current) => {
+        const next = new Set(current);
+        if (next.has(id)) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+        detachedRef.current = next;
+        return next;
+      });
+    },
+    [saving],
+  );
+
+  const addExistingCards = useCallback((picked: Flashcard[]) => {
+    setCards((current) => {
+      const incoming = picked.filter((card) => !current?.some((item) => item.id === card.id));
+      if (incoming.length === 0) {
+        return current;
+      }
+      for (const card of incoming) {
+        stagedIds.current.add(card.id);
+      }
+      return current ? [...incoming, ...current] : incoming;
+    });
+    setPickerOpen(false);
   }, []);
 
   const moveCard = useCallback((from: number, to: number) => {
@@ -286,15 +436,39 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     setSaving(true);
     setNotice(null);
     try {
+      const nextCover = (await coverEditor.current?.resolveCover()) ?? null;
+      if (!nextCover) {
+        return;
+      }
       await patchDeck(deckId, {
         name: nextName,
         description: nextDescription,
         tags: selectedTags,
-        cover: cover ?? { type: 'COLOR', value: DEFAULT_DECK_COVER_COLOR },
+        cover: nextCover,
       });
-      const ids = (cards ?? []).map((card) => card.id);
-      const orderChanged = savedOrder.current !== null && !sameIds(savedOrder.current, ids);
-      if (orderChanged) {
+      const detached = detachedRef.current;
+      const staged = stagedIds.current;
+      const currentCards = cards ?? [];
+      const kept = currentCards.filter((card) => !detached.has(card.id));
+      const toUnlink = currentCards.filter((card) => detached.has(card.id) && !staged.has(card.id));
+      const toLink = kept.filter((card) => staged.has(card.id));
+      for (const card of toUnlink) {
+        await unlinkFlashcard(deckId, card.id);
+      }
+      for (const card of toLink) {
+        await linkFlashcard(deckId, card.id);
+      }
+      const ids = kept.map((card) => card.id);
+      const serverOrder =
+        savedOrder.current === null
+          ? null
+          : orderAfterMembershipEdits(
+              savedOrder.current,
+              staged,
+              detached,
+              toLink.map((card) => card.id),
+            );
+      if (serverOrder !== null && !sameIds(serverOrder, ids)) {
         await reorderFlashcards(deckId, ids);
       }
       router.back();
@@ -303,87 +477,139 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     } finally {
       setSaving(false);
     }
-  }, [cards, cover, deckId, description, name, selectedTags]);
+  }, [cards, deckId, description, name, selectedTags]);
+
+  const saveActions = editable ? (
+    <View style={styles.section}>
+      {notice ? (
+        <ThemedText themeColor="danger" style={styles.notice}>
+          {notice}
+        </ThemedText>
+      ) : null}
+      <PrimaryButton label="Guardar" loading={saving} onPress={() => void save()} />
+      <PrimaryButton
+        label="Volver sin guardar"
+        variant="secondary"
+        disabled={saving}
+        onPress={() => router.back()}
+      />
+    </View>
+  ) : null;
 
   const listHeader = deck ? (
     <View style={styles.header}>
       {error ? <FeedbackBanner message={error} onRetry={retry} /> : null}
-      <View style={styles.identity}>
-        {editable ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Cambiar portada"
-            disabled={saving}
-            onPress={() => setCoverOpen(true)}
-            style={({ pressed }) => [
-              styles.coverPressable,
-              pressed ? styles.pressed : null,
-              Platform.OS === 'web' ? styles.webPointer : null,
-            ]}>
-            <DeckCoverBanner
-              key={`${cover?.type ?? ''}:${cover?.value ?? ''}`}
-              accessible={false}
-              cover={cover ?? deck.cover}
-            />
-          </Pressable>
-        ) : (
-          <DeckCoverBanner key={`${deck.cover?.type ?? ''}:${deck.cover?.value ?? ''}`} cover={deck.cover} />
-        )}
-        <View style={styles.identityFields}>
-          <View style={styles.section}>
-            <ThemedText type="smallBold">Título</ThemedText>
-            <TextInput
-              value={editable ? name : deck.name}
-              onChangeText={editable ? setName : undefined}
-              editable={editable && !saving}
-              maxLength={editable ? NAME_MAX_LENGTH : undefined}
-              accessibilityLabel="Título"
-              style={[
-                styles.field,
-                styles.nameField,
-                { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
-              ]}
-            />
-          </View>
-          <View style={styles.section}>
-            <ThemedText type="smallBold">Descripción</ThemedText>
-            <TextInput
-              value={editable ? description : (deck.description ?? '')}
-              onChangeText={editable ? setDescription : undefined}
-              editable={editable && !saving}
-              multiline
-              maxLength={editable ? DESCRIPTION_MAX_LENGTH : undefined}
-              placeholder="Sin descripción"
-              placeholderTextColor={theme.textSecondary}
-              textAlignVertical="top"
-              accessibilityLabel="Descripción"
-              style={[
-                styles.field,
-                styles.descriptionField,
-                { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
-              ]}
-            />
-          </View>
-        </View>
-      </View>
       {editable ? (
-        <View style={styles.section}>
-          {notice ? (
-            <ThemedText themeColor="danger" style={styles.notice}>
-              {notice}
-            </ThemedText>
-          ) : null}
-          <PrimaryButton label="Guardar" loading={saving} onPress={() => void save()} />
-          <PrimaryButton
-            label="Volver sin guardar"
-            variant="secondary"
+        <View style={styles.identity}>
+          <DeckCoverEditor
+            ref={coverEditor}
+            cover={cover ?? deck.cover ?? { type: 'COLOR', value: DEFAULT_DECK_COVER_COLOR }}
             disabled={saving}
-            onPress={() => router.back()}
+            onChange={setCover}
+            onColumnLayout={onCoverColumnLayout}
           />
+          <View
+            style={[
+              styles.identityFields,
+              coverColumnHeight > 0 ? { height: coverColumnHeight, overflow: 'hidden' } : null,
+            ]}>
+            <View
+              style={styles.section}
+              onLayout={rememberHeight((height) => setTitleHeight((current) => (current === height ? current : height)))}>
+              <ThemedText type="heading">Título</ThemedText>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                editable={!saving}
+                maxLength={NAME_MAX_LENGTH}
+                accessibilityLabel="Título"
+                style={[
+                  styles.field,
+                  styles.nameField,
+                  { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
+                ]}
+              />
+            </View>
+            <View
+              style={[
+                styles.section,
+                styles.descriptionSection,
+                descriptionSectionHeight > 0
+                  ? { height: descriptionSectionHeight, maxHeight: descriptionSectionHeight }
+                  : null,
+              ]}>
+              <ThemedText
+                type="heading"
+                onLayout={rememberHeight((height) =>
+                  setDescriptionLabelHeight((current) => (current === height ? current : height)),
+                )}>
+                Descripción
+              </ThemedText>
+              <TextInput
+                ref={descriptionInput}
+                value={description}
+                onChangeText={setDescription}
+                onFocus={() => {
+                  descriptionFocused.current = true;
+                }}
+                editable={!saving}
+                multiline
+                scrollEnabled
+                maxLength={DESCRIPTION_MAX_LENGTH}
+                placeholder="Sin descripción"
+                placeholderTextColor={theme.textSecondary}
+                textAlignVertical="top"
+                accessibilityLabel="Descripción"
+                style={[
+                  styles.field,
+                  descriptionInputHeight > 0
+                    ? { height: descriptionInputHeight, maxHeight: descriptionInputHeight }
+                    : styles.descriptionFill,
+                  { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
+                ]}
+              />
+            </View>
+          </View>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.identity}>
+          <View style={styles.identityFields}>
+            <View style={styles.section}>
+              <ThemedText type="heading">Título</ThemedText>
+              <TextInput
+                value={deck.name}
+                editable={false}
+                accessibilityLabel="Título"
+                style={[
+                  styles.field,
+                  styles.nameField,
+                  { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
+                ]}
+              />
+            </View>
+            <View style={styles.section}>
+              <ThemedText type="heading">Descripción</ThemedText>
+              <TextInput
+                value={deck.description ?? ''}
+                editable={false}
+                multiline
+                scrollEnabled={false}
+                placeholder="Sin descripción"
+                placeholderTextColor={theme.textSecondary}
+                textAlignVertical="top"
+                accessibilityLabel="Descripción"
+                style={[
+                  styles.field,
+                  styles.descriptionField,
+                  { color: theme.text, borderColor: theme.line, backgroundColor: theme.backgroundElement },
+                ]}
+              />
+            </View>
+          </View>
+        </View>
+      )}
       <View style={styles.section}>
-        <ThemedText type="smallBold">Etiquetas</ThemedText>
+        <ThemedText type="heading">Etiquetas</ThemedText>
         {shownTags.length > 0 || editable ? (
           <View style={styles.tags}>
             {shownTags.map((tag) =>
@@ -426,13 +652,31 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
           <ThemedText themeColor="textSecondary">Sin etiquetas</ThemedText>
         )}
       </View>
-      <ThemedText type="smallBold">Tarjetas</ThemedText>
-      {editable ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          Mantén pulsada una tarjeta y arrástrala para cambiar el orden.
-        </ThemedText>
-      ) : null}
-      {cardsError ? <FeedbackBanner message={cardsError} onRetry={retry} /> : null}
+      <View style={styles.section}>
+        <ThemedText type="heading">Tarjetas</ThemedText>
+        {editable ? (
+          <PrimaryButton
+            label="Nueva tarjeta"
+            variant="secondary"
+            disabled={saving}
+            onPress={() =>
+              router.push({
+                pathname: '/cards/new',
+                params: { deckId, deckName: name.trim() || deck.name },
+              } as Href)
+            }
+          />
+        ) : null}
+        {editable ? (
+          <PrimaryButton
+            label="Añadir tarjeta existente"
+            variant="secondary"
+            disabled={saving}
+            onPress={() => setPickerOpen(true)}
+          />
+        ) : null}
+        {cardsError ? <FeedbackBanner message={cardsError} onRetry={retry} /> : null}
+      </View>
     </View>
   ) : null;
 
@@ -489,10 +733,22 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
           />
         }
         ListHeaderComponent={listHeader ?? undefined}
+        ListFooterComponent={pinSaveActions ? undefined : (saveActions ?? undefined)}
         ListEmptyComponent={
           cardsError || cards === null ? undefined : (
             <ThemedView style={styles.empty}>
-              <ThemedText type="smallBold">Este mazo no tiene tarjetas</ThemedText>
+              <ThemedText>Este mazo no tiene tarjetas</ThemedText>
+              {editable ? null : (
+                <PrimaryButton
+                  label="Nueva tarjeta"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/cards/new',
+                      params: { deckId, deckName: deck?.name ?? '' },
+                    } as Href)
+                  }
+                />
+              )}
             </ThemedView>
           )
         }
@@ -502,6 +758,8 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
             index={index}
             onInspect={() => router.push(`/cards/${item.id}` as Href)}
             onEdit={editable ? () => router.push(`/cards/${item.id}/edit` as Href) : undefined}
+            linked={!detachedIds.has(item.id)}
+            onToggleLink={editable ? () => toggleLink(item.id) : undefined}
           />
         )}
       />
@@ -526,6 +784,23 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
       ) : (
         list
       )}
+      {pinSaveActions && deck ? (
+        <View
+          style={[
+            styles.saveBar,
+            { paddingBottom: Math.max(insets.bottom, Spacing.three), borderTopColor: theme.line },
+          ]}>
+          {saveActions}
+        </View>
+      ) : null}
+      {editable ? (
+        <ExistingCardPicker
+          visible={pickerOpen}
+          excludedIds={(cards ?? []).map((card) => card.id)}
+          onClose={() => setPickerOpen(false)}
+          onAdd={addExistingCards}
+        />
+      ) : null}
       {editable ? (
         <Modal visible={tagsOpen} transparent animationType="fade" onRequestClose={() => setTagsOpen(false)}>
           <View style={styles.modalRoot}>
@@ -557,9 +832,6 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
           </View>
         </Modal>
       ) : null}
-      {editable ? (
-        <CoverPicker visible={coverOpen} cover={cover} onClose={() => setCoverOpen(false)} onSelect={chooseCover} />
-      ) : null}
     </ThemedView>
   );
 }
@@ -590,7 +862,7 @@ const styles = StyleSheet.create({
   },
   identity: {
     flexDirection: 'row',
-    alignItems: 'stretch',
+    alignItems: 'flex-start',
     gap: Spacing.three,
   },
   identityFields: {
@@ -598,26 +870,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
     gap: Spacing.three,
   },
-  coverPressable: {
-    width: DeckCoverFrame.width,
-    height: DeckCoverFrame.height,
-    alignSelf: 'flex-start',
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  cover: {
-    width: DeckCoverFrame.width,
-    height: DeckCoverFrame.height,
-    alignSelf: 'flex-start',
-    borderWidth: 1,
-    borderRadius: Spacing.three,
+  descriptionSection: {
+    flex: 1,
+    minHeight: 0,
     overflow: 'hidden',
-  },
-  coverImage: {
-    ...StyleSheet.absoluteFill,
-    width: '100%',
-    height: '100%',
   },
   field: {
     borderWidth: 1,
@@ -632,6 +888,10 @@ const styles = StyleSheet.create({
   },
   descriptionField: {
     minHeight: 120,
+  },
+  descriptionFill: {
+    flex: 1,
+    minHeight: 0,
   },
   tags: {
     flexDirection: 'row',
@@ -691,6 +951,14 @@ const styles = StyleSheet.create({
   },
   notice: {
     textAlign: 'center',
+  },
+  saveBar: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+    borderTopWidth: 1,
   },
   empty: {
     gap: Spacing.two,

@@ -1,6 +1,25 @@
 /** Selección vacía estable, para no reordenar la lista fuera del modo de edición. */
 export const EMPTY_SELECTION: ReadonlySet<string> = new Set();
 
+/** Mantiene en la lista lo seleccionado aunque el filtro de texto no lo incluya. */
+export function includeSelected<T extends { id: string }>(
+  all: readonly T[],
+  matched: readonly T[],
+  selectedIds: ReadonlySet<string>,
+): readonly T[] {
+  if (selectedIds.size === 0) {
+    return matched;
+  }
+
+  const visible = new Set(matched.map((item) => item.id));
+  const hidden = all.filter((item) => selectedIds.has(item.id) && !visible.has(item.id));
+  if (hidden.length === 0) {
+    return matched;
+  }
+
+  return matched.concat(hidden);
+}
+
 /** Lo seleccionado va primero, en el orden en que se eligió: la última elección queda al final del grupo. */
 export function pinSelectedFirst<T>(
   items: readonly T[],

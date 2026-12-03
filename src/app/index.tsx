@@ -1,10 +1,13 @@
-import { router, useFocusEffect, type Href } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect, useNavigation, type Href } from 'expo-router';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
 
 import { DeckCard } from '@/components/deck-card';
 import { ErrorView } from '@/components/error-view';
+import { IconButton } from '@/components/icon-button';
+import { GearIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
+import { ActionDialog } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -18,6 +21,7 @@ import { requestErrorMessage } from '@/utils/request-feedback';
 
 export default function HomeScreen() {
   const theme = useTheme();
+  const navigation = useNavigation();
   const decksRef = useRef<Deck[] | null>(null);
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,6 +50,18 @@ export default function HomeScreen() {
       setRefreshing(false);
     }
   }, []);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <IconButton
+          icon={GearIcon}
+          accessibilityLabel="Configuración"
+          onPress={() => router.push('/settings' as Href)}
+        />
+      ),
+    });
+  }, [navigation]);
 
   useFocusEffect(
     useCallback(() => {
@@ -107,7 +123,7 @@ export default function HomeScreen() {
               <PrimaryButton label="Mazos" onPress={() => router.push('/decks')} />
               <PrimaryButton label="Tarjetas" onPress={() => router.push('/cards' as Href)} />
               <PrimaryButton label="Estudio libre" onPress={openFreeStudy} />
-              <ThemedText type="smallBold">Recientes</ThemedText>
+              <ThemedText type="heading">Recientes</ThemedText>
               {error ? (
                 <ThemedView type="backgroundElement" style={styles.banner}>
                   <ThemedText>{error}</ThemedText>
@@ -120,24 +136,29 @@ export default function HomeScreen() {
           }
           ListEmptyComponent={
             <ThemedView style={styles.empty}>
-              <ThemedText type="smallBold">No hay mazos</ThemedText>
+              <ThemedText>No hay mazos</ThemedText>
               <ThemedText themeColor="textSecondary">Cuando haya mazos, aparecerán aquí.</ThemedText>
+              <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
             </ThemedView>
           }
           renderItem={({ item }) => <DeckCard deck={item} href={studyDeckHref(item)} />}
         />
       )}
-      {resumePrompt ? (
-        <View style={styles.promptBackdrop}>
-          <ThemedView type="backgroundElement" style={styles.promptCard}>
-            <ThemedText type="smallBold">Estudio libre</ThemedText>
-            <ThemedText>¿Quieres empezar una sesión de estudio libre nueva?</ThemedText>
-            {resumeError ? <ThemedText themeColor="danger">{resumeError}</ThemedText> : null}
-            <PrimaryButton label="No" variant="secondary" onPress={resumeCachedStudy} />
-            <PrimaryButton label="Sí" onPress={startFreshFreeStudy} />
-          </ThemedView>
-        </View>
-      ) : null}
+      <ActionDialog
+        visible={resumePrompt}
+        title="Estudio libre"
+        message="Hay un estudio libre preparado."
+        error={resumeError}
+        stackActions
+        onDismiss={() => {
+          setResumePrompt(false);
+          setResumeError(null);
+        }}
+        actions={[
+          { label: 'Nuevo estudio libre', onPress: startFreshFreeStudy },
+          { label: 'Recuperar estudio anterior', variant: 'secondary', onPress: resumeCachedStudy },
+        ]}
+      />
     </ThemedView>
   );
 }
@@ -166,23 +187,5 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     padding: Spacing.three,
     gap: Spacing.two,
-  },
-  promptBackdrop: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
-    backgroundColor: 'rgba(20, 18, 16, 0.45)',
-  },
-  promptCard: {
-    width: '100%',
-    maxWidth: 420,
-    borderRadius: Spacing.three,
-    padding: Spacing.four,
-    gap: Spacing.three,
   },
 });

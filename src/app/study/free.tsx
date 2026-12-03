@@ -5,7 +5,6 @@ import { StyleSheet } from 'react-native';
 import { ErrorView } from '@/components/error-view';
 import { HomeBackLink } from '@/components/home-back-link';
 import { LoadingView } from '@/components/loading-view';
-import { StudyModeSwitch, type StudyMode } from '@/components/study-mode-switch';
 import { StudySession } from '@/components/study-session';
 import { ThemedView } from '@/components/themed-view';
 import { loadFreeStudyDeck } from '@/services/free-study-cache';
@@ -14,7 +13,6 @@ import { requestErrorMessage } from '@/utils/request-feedback';
 
 export default function FreeStudySessionScreen() {
   const navigation = useNavigation();
-  const [mode, setMode] = useState<StudyMode>('study');
   const [cards, setCards] = useState<Flashcard[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
@@ -25,9 +23,9 @@ export default function FreeStudySessionScreen() {
       title: 'Estudio libre',
       headerBackVisible: false,
       headerLeft: () => <HomeBackLink />,
-      headerRight: () => <StudyModeSwitch value={mode} onChange={setMode} />,
+      headerRight: undefined,
     });
-  }, [navigation, mode]);
+  }, [navigation]);
 
   const loadCards = useCallback(async () => {
     setLoading(true);
@@ -73,7 +71,7 @@ export default function FreeStudySessionScreen() {
       ) : error && cards === null ? (
         <ErrorView message={error} onRetry={() => void loadCards()} />
       ) : cards ? (
-        <StudySession cards={cards} emptyMessage="Este mazo no tiene tarjetas" />
+        <StudySession cards={cards} deckName="Estudio libre" emptyMessage="Este mazo no tiene tarjetas" />
       ) : null}
     </ThemedView>
   );

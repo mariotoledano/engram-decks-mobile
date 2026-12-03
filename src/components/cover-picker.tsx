@@ -1,6 +1,6 @@
 import { manipulateAsync, SaveFormat, type ImageResult } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
@@ -198,6 +198,54 @@ async function framedCover(state: ImageState, frame: Frame): Promise<string> {
   throw new CoverImageError('size');
 }
 
+export interface CoverImageSource {
+  uri: string;
+  width: number;
+  height: number;
+}
+
+export async function exportFramedCover(source: CoverImageSource, frame: Frame): Promise<string> {
+  return framedCover(
+    { kind: 'image', uri: source.uri, width: source.width, height: source.height, frame },
+    frame,
+  );
+}
+
+export type SelectedCoverImage =
+  | { status: 'selected'; uri: string; width: number; height: number }
+  | { status: 'cancelled' }
+  | { status: 'error'; message: string };
+
+export async function selectCoverImageFile(): Promise<SelectedCoverImage> {
+  try {
+    if (Platform.OS !== 'web') {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        return { status: 'error', message: PERMISSION_MESSAGE };
+      }
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 1,
+    });
+    if (result.canceled || result.assets.length === 0) {
+      return { status: 'cancelled' };
+    }
+    const asset = result.assets[0];
+    if (rejectedFormat(asset)) {
+      return { status: 'error', message: FORMAT_MESSAGE };
+    }
+    const size = asset.width && asset.height ? { width: asset.width, height: asset.height } : await readImageSize(asset.uri);
+    const working = await workingImage(asset.uri, size.width, size.height);
+    return { status: 'selected', uri: working.uri, width: working.width, height: working.height };
+  } catch (error) {
+    return {
+      status: 'error',
+      message: error instanceof CoverImageError && error.reason === 'size' ? SIZE_MESSAGE : FORMAT_MESSAGE,
+    };
+  }
+}
+
 interface CoverPickerProps {
   visible: boolean;
   cover?: DeckCover;
@@ -353,29 +401,21 @@ export function CoverPicker({ visible, cover, onClose, onSelect }: CoverPickerPr
     setNotice(null);
     setPicking(true);
     try {
-      if (Platform.OS !== 'web') {
-        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!permission.granted) {
-          setNotice(PERMISSION_MESSAGE);
-          return;
-        }
-      }
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 1,
-      });
-      if (result.canceled || result.assets.length === 0) {
+      const selected = await selectCoverImageFile();
+      if (selected.status === 'cancelled') {
         return;
       }
-      const asset = result.assets[0];
-      if (rejectedFormat(asset)) {
-        throw new CoverImageError('format');
+      if (selected.status === 'error') {
+        setNotice(selected.message);
+        return;
       }
-      const size = asset.width && asset.height ? { width: asset.width, height: asset.height } : await readImageSize(asset.uri);
-      const working = await workingImage(asset.uri, size.width, size.height);
-      push({ kind: 'image', ...working, frame: IDENTITY_FRAME });
-    } catch (error) {
-      setNotice(error instanceof CoverImageError && error.reason === 'size' ? SIZE_MESSAGE : FORMAT_MESSAGE);
+      push({
+        kind: 'image',
+        uri: selected.uri,
+        width: selected.width,
+        height: selected.height,
+        frame: IDENTITY_FRAME,
+      });
     } finally {
       setPicking(false);
     }
@@ -555,7 +595,7 @@ export function CoverPicker({ visible, cover, onClose, onSelect }: CoverPickerPr
                 </View>
               </GestureDetector>
               <View style={styles.side}>
-                <ThemedText type="smallBold">Portada</ThemedText>
+                <ThemedText type="heading">Portada</ThemedText>
                 <View style={styles.swatches}>
                   {DeckCoverColors.map((item) => {
                     const selected = selectedColor === item.value;
@@ -593,6 +633,170 @@ export function CoverPicker({ visible, cover, onClose, onSelect }: CoverPickerPr
     </Modal>
   );
 }
+
+export interface CoverImageFrameHandle {
+  exportCover: () => Promise<string>;
+}
+
+interface CoverImageFrameProps {
+  source: CoverImageSource;
+  disabled?: boolean;
+}
+
+export const CoverImageFrame = forwardRef<CoverImageFrameHandle, CoverImageFrameProps>(function CoverImageFrame(
+  { source, disabled = false },
+  ref,
+) {
+  const theme = useTheme();
+  const frameNode = useRef<HTMLElement | null>(null);
+  const scale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const imageWidth = useSharedValue(source.width);
+  const imageHeight = useSharedValue(source.height);
+
+  useEffect(() => {
+    imageWidth.value = source.width;
+    imageHeight.value = source.height;
+    scale.value = 1;
+    translateX.value = 0;
+    translateY.value = 0;
+  }, [imageHeight, imageWidth, scale, source.height, source.uri, source.width, translateX, translateY]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      exportCover: async () => {
+        try {
+          return await exportFramedCover(source, { scale: scale.value, x: translateX.value, y: translateY.value });
+        } catch (error) {
+          throw new Error(error instanceof CoverImageError && error.reason === 'size' ? SIZE_MESSAGE : FORMAT_MESSAGE);
+        }
+      },
+    }),
+    [imageHeight, imageWidth, scale, source, translateX, translateY],
+  );
+
+  const zoomAt = useCallback(
+    (focalX: number, focalY: number, factor: number) => {
+      if (disabled) {
+        return;
+      }
+      const nextScale = clampUserScale(scale.value * factor);
+      const ratio = nextScale / scale.value;
+      const fx = focalX - FRAME_W / 2;
+      const fy = focalY - FRAME_H / 2;
+      const moved = frameTranslation(
+        fx - (fx - translateX.value) * ratio,
+        fy - (fy - translateY.value) * ratio,
+        nextScale,
+        imageWidth.value,
+        imageHeight.value,
+      );
+      scale.value = nextScale;
+      translateX.value = moved.x;
+      translateY.value = moved.y;
+    },
+    [disabled, imageHeight, imageWidth, scale, translateX, translateY],
+  );
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || disabled) {
+      return;
+    }
+    const node = frameNode.current;
+    if (!node || typeof node.addEventListener !== 'function') {
+      return;
+    }
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = node.getBoundingClientRect();
+      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * rect.height : event.deltaY;
+      zoomAt(event.clientX - rect.left - FRAME_BORDER, event.clientY - rect.top - FRAME_BORDER, Math.exp(-delta * 0.0018));
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [disabled, source.uri, zoomAt]);
+
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(!disabled)
+      .maxPointers(1)
+      .onChange((event) => {
+        const moved = frameTranslation(
+          translateX.value + event.changeX,
+          translateY.value + event.changeY,
+          scale.value,
+          imageWidth.value,
+          imageHeight.value,
+        );
+        translateX.value = moved.x;
+        translateY.value = moved.y;
+      });
+
+    const pinch = Gesture.Pinch()
+      .enabled(!disabled)
+      .onChange((event) => {
+        if (!event.scaleChange || !Number.isFinite(event.scaleChange)) {
+          return;
+        }
+        const nextScale = clampUserScale(scale.value * event.scaleChange);
+        const ratio = nextScale / scale.value;
+        const fx = event.focalX - FRAME_W / 2;
+        const fy = event.focalY - FRAME_H / 2;
+        const moved = frameTranslation(
+          fx - (fx - translateX.value) * ratio,
+          fy - (fy - translateY.value) * ratio,
+          nextScale,
+          imageWidth.value,
+          imageHeight.value,
+        );
+        scale.value = nextScale;
+        translateX.value = moved.x;
+        translateY.value = moved.y;
+      });
+
+    return Gesture.Simultaneous(pan, pinch);
+  }, [disabled, imageHeight, imageWidth, scale, translateX, translateY]);
+
+  const imageStyle = useAnimatedStyle(() => {
+    const base = coverScaleOf(imageWidth.value, imageHeight.value);
+    const dispW = imageWidth.value * base * scale.value;
+    const dispH = imageHeight.value * base * scale.value;
+    return {
+      position: 'absolute' as const,
+      width: dispW,
+      height: dispH,
+      left: (FRAME_W - dispW) / 2 + translateX.value,
+      top: (FRAME_H - dispH) / 2 + translateY.value,
+    };
+  });
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        ref={(node) => {
+          frameNode.current = node as unknown as HTMLElement | null;
+        }}
+        collapsable={false}
+        accessibilityLabel="Encuadre de la portada. Arrastra la imagen y pellizca o usa la rueda para ampliar."
+        style={[
+          styles.frame,
+          { backgroundColor: theme.backgroundElement, borderColor: theme.line },
+          Platform.OS === 'web' ? styles.grab : null,
+        ]}>
+        <AnimatedImage
+          key={source.uri}
+          accessible={false}
+          pointerEvents="none"
+          source={{ uri: source.uri }}
+          style={imageStyle}
+          resizeMode="cover"
+        />
+      </View>
+    </GestureDetector>
+  );
+});
 
 const styles = StyleSheet.create({
   gestureRoot: {

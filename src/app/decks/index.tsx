@@ -1,11 +1,10 @@
-import { useFocusEffect, useNavigation } from 'expo-router';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Pressable,
   RefreshControl,
   StyleSheet,
-  TextInput,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -14,58 +13,41 @@ import {
 import { DeckCard } from '@/components/deck-card';
 import { DeckModeSwitch, type DeckMode } from '@/components/deck-mode-switch';
 import { ErrorView } from '@/components/error-view';
+import { IconButton } from '@/components/icon-button';
+import { PlusIcon } from '@/components/icons';
+import { ConfirmDeleteDialog, ListActionBar } from '@/components/list-action-bar';
+import { PrimaryButton } from '@/components/primary-button';
+import { TagAssignScreen } from '@/components/tag-assign-screen';
 import { LoadingView } from '@/components/loading-view';
 import { SCROLL_TOP_OFFSET, ScrollToTopButton } from '@/components/scroll-to-top-button';
+import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { usePinnedSelectionList } from '@/hooks/use-pinned-selection-list';
 import { useTheme } from '@/hooks/use-theme';
-import { listDecks } from '@/services/decks';
+import { deleteDeck, listDecks, patchDeck } from '@/services/decks';
 import type { Deck } from '@/types/api';
+import { saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
 import { editDeckHref, normalizeSearchText, searchDeckHref, searchDecks, studyDeckHref } from '@/utils/decks';
-import { EMPTY_SELECTION } from '@/utils/pinned-selection';
+import { EMPTY_SELECTION, includeSelected } from '@/utils/pinned-selection';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 function resultLabel(count: number): string {
   return count === 1 ? '1 mazo' : `${count} mazos`;
 }
 
-interface DeckSearchBarProps {
-  value: string;
-  onChange: (value: string) => void;
-}
-
-function DeckSearchBar({ value, onChange }: DeckSearchBarProps) {
-  const theme = useTheme();
-
-  return (
-    <ThemedView type="backgroundElement" style={[styles.searchRow, { borderColor: theme.line }]}>
-      <TextInput
-        value={value}
-        onChangeText={onChange}
-        placeholder="Buscar mazos"
-        placeholderTextColor={theme.textSecondary}
-        accessibilityLabel="Buscar mazos"
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        style={[styles.input, { color: theme.text }]}
-      />
-      {value.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Borrar búsqueda"
-          onPress={() => onChange('')}
-          hitSlop={Spacing.two}
-          style={styles.clear}>
-          <ThemedText type="smallBold" themeColor="textSecondary">
-            ×
-          </ThemedText>
-        </Pressable>
-      ) : null}
-    </ThemedView>
-  );
+function deleteDeckCopy(names: readonly string[]): { title: string; message: string } {
+  if (names.length === 1) {
+    return {
+      title: 'Borrar mazo',
+      message: `¿Seguro que quieres borrar «${names[0]}»? Se borra el mazo y las tarjetas se conservan.`,
+    };
+  }
+  return {
+    title: 'Borrar mazos',
+    message: `¿Seguro que quieres borrar ${names.length} mazos? Se borran los mazos y las tarjetas se conservan.`,
+  };
 }
 
 export default function DecksScreen() {
@@ -76,18 +58,64 @@ export default function DecksScreen() {
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<DeckMode>('study');
+  const [createButtonKey, setCreateButtonKey] = useState(0);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [tagAction, setTagAction] = useState<'add' | 'remove' | null>(null);
+  const [tagSaving, setTagSaving] = useState(false);
+  const [tagError, setTagError] = useState<string | null>(null);
   const searching = normalizeSearchText(query).length > 0;
-  const visibleDecks = useMemo(() => (decks === null ? [] : searchDecks(decks, query)), [decks, query]);
+  const visibleDecks = useMemo(() => {
+    if (decks === null) {
+      return [];
+    }
+    const matched = searchDecks(decks, query);
+    return mode === 'list' ? includeSelected(decks, matched, selectedIds) : matched;
+  }, [decks, mode, query, selectedIds]);
+  const selectedDecks = useMemo(
+    () => (decks === null ? [] : decks.filter((deck) => selectedIds.has(deck.id))),
+    [decks, selectedIds],
+  );
+  const hasSelection = selectedDecks.length > 0;
+  const deleteCopy = deleteDeckCopy(selectedDecks.map((deck) => deck.name));
+  const selectedDeckTags = useMemo(
+    () => selectedDecks.flatMap((deck) => deck.tags ?? []),
+    [selectedDecks],
+  );
+
+  const changeMode = useCallback((next: DeckMode) => {
+    if (mode === 'list' && next !== 'list') {
+      setSelectedIds(EMPTY_SELECTION);
+      setDeleteOpen(false);
+      setDeleteError(null);
+      if (!tagSaving) {
+        setTagAction(null);
+        setTagError(null);
+      }
+    }
+    setMode(next);
+  }, [mode, tagSaving]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => <DeckModeSwitch value={mode} onChange={setMode} />,
+      headerRight: () => (
+        <View style={styles.headerActions}>
+          <IconButton
+            key={createButtonKey}
+            icon={PlusIcon}
+            accessibilityLabel="Crear mazo"
+            onPress={() => router.push('/decks/new')}
+          />
+          <DeckModeSwitch value={mode} onChange={changeMode} />
+        </View>
+      ),
     });
-  }, [navigation, mode]);
+  }, [changeMode, createButtonKey, navigation, mode]);
 
   const loadDecks = useCallback(async (loadMode: 'initial' | 'refresh') => {
     if (loadMode === 'initial') {
@@ -111,6 +139,8 @@ export default function DecksScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      // Al volver, el botón se monta de nuevo para no quedarse con el aspecto de pulsado.
+      setCreateButtonKey((current) => current + 1);
       void loadDecks(decksRef.current === null ? 'initial' : 'refresh');
     }, [loadDecks]),
   );
@@ -153,6 +183,144 @@ export default function DecksScreen() {
     });
   }, []);
 
+  const openDelete = useCallback(() => {
+    if (!hasSelection || deleting) {
+      return;
+    }
+    setDeleteError(null);
+    setDeleteOpen(true);
+  }, [deleting, hasSelection]);
+
+  const closeDelete = useCallback(() => {
+    if (deleting) {
+      return;
+    }
+    setDeleteOpen(false);
+    setDeleteError(null);
+  }, [deleting]);
+
+  const openTags = useCallback(
+    (action: 'add' | 'remove') => {
+      if (!hasSelection || tagSaving) {
+        return;
+      }
+      setTagError(null);
+      setTagAction(action);
+    },
+    [hasSelection, tagSaving],
+  );
+
+  const closeTags = useCallback(() => {
+    if (tagSaving) {
+      return;
+    }
+    setTagAction(null);
+    setTagError(null);
+  }, [tagSaving]);
+
+  const applyTags = useCallback(
+    async (adding: string[]) => {
+      if (selectedDecks.length === 0 || tagSaving) {
+        return;
+      }
+
+      setTagSaving(true);
+      setTagError(null);
+      try {
+        const { updated, overLimit, error: saveError } = await saveTagAdditions(
+          selectedDecks.map((deck) => ({ id: deck.id, label: deck.name, tags: deck.tags })),
+          adding,
+          (id, tags) => patchDeck(id, { tags }),
+        );
+        if (updated.length > 0) {
+          const byId = new Map(updated.map((deck) => [deck.id, deck]));
+          const apply = (list: Deck[] | null) =>
+            list === null ? list : list.map((deck) => byId.get(deck.id) ?? deck);
+          setDecks(apply);
+          decksRef.current = apply(decksRef.current);
+        }
+        const message = [saveError, tagLimitMessage('mazo', overLimit)].filter((part) => part != null && part.length > 0);
+        if (message.length > 0) {
+          setTagError(message.join('\n'));
+        } else {
+          setTagAction(null);
+        }
+      } finally {
+        setTagSaving(false);
+      }
+    },
+    [selectedDecks, tagSaving],
+  );
+
+  const removeTags = useCallback(
+    async (removing: string[]) => {
+      if (selectedDecks.length === 0 || tagSaving) {
+        return;
+      }
+
+      setTagSaving(true);
+      setTagError(null);
+      try {
+        const { updated, error: saveError } = await saveTagRemovals(
+          selectedDecks.map((deck) => ({ id: deck.id, label: deck.name, tags: deck.tags })),
+          removing,
+          (id, tags) => patchDeck(id, { tags }),
+        );
+        if (updated.length > 0) {
+          const byId = new Map(updated.map((deck) => [deck.id, deck]));
+          const apply = (list: Deck[] | null) =>
+            list === null ? list : list.map((deck) => byId.get(deck.id) ?? deck);
+          setDecks(apply);
+          decksRef.current = apply(decksRef.current);
+        }
+        if (saveError) {
+          setTagError(saveError);
+        } else {
+          setTagAction(null);
+        }
+      } finally {
+        setTagSaving(false);
+      }
+    },
+    [selectedDecks, tagSaving],
+  );
+
+  const confirmDelete = useCallback(async () => {
+    if (selectedDecks.length === 0 || deleting) {
+      return;
+    }
+
+    const targets = selectedDecks;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const results = await Promise.allSettled(targets.map((deck) => deleteDeck(deck.id)));
+      const deletedIds = new Set(
+        targets.filter((_, index) => results[index]?.status === 'fulfilled').map((deck) => deck.id),
+      );
+      if (deletedIds.size > 0) {
+        setDecks((current) => (current === null ? current : current.filter((deck) => !deletedIds.has(deck.id))));
+        decksRef.current = decksRef.current?.filter((deck) => !deletedIds.has(deck.id)) ?? null;
+        setSelectedIds((current) => {
+          const next = new Set(current);
+          for (const id of deletedIds) {
+            next.delete(id);
+          }
+          return next;
+        });
+      }
+
+      const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+      if (failure) {
+        setDeleteError(requestErrorMessage(failure.reason));
+      } else {
+        setDeleteOpen(false);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleting, selectedDecks]);
+
   const listHeader =
     searching || error ? (
       <ThemedView style={styles.header}>
@@ -181,7 +349,22 @@ export default function DecksScreen() {
       ) : (
         <>
           <ThemedView style={styles.pinned}>
-            <DeckSearchBar value={query} onChange={setQuery} />
+            <SearchField
+              value={query}
+              onChange={setQuery}
+              placeholder="Buscar mazos"
+              accessibilityLabel="Buscar mazos"
+              clearLabel="Borrar búsqueda"
+            />
+            {mode === 'list' ? (
+              <ListActionBar
+                enabled={hasSelection}
+                deleteLabel="Borrar mazos"
+                onDelete={openDelete}
+                onAddTags={() => openTags('add')}
+                onRemoveTags={() => openTags('remove')}
+              />
+            ) : null}
           </ThemedView>
           <FlatList
             ref={listRef}
@@ -209,11 +392,12 @@ export default function DecksScreen() {
             ListEmptyComponent={
               <ThemedView style={styles.empty}>
                 {searching ? (
-                  <ThemedText type="smallBold">Ningún mazo coincide con la búsqueda</ThemedText>
+                  <ThemedText>Ningún mazo coincide con la búsqueda</ThemedText>
                 ) : (
                   <>
-                    <ThemedText type="smallBold">No hay mazos</ThemedText>
+                    <ThemedText>No hay mazos</ThemedText>
                     <ThemedText themeColor="textSecondary">Cuando haya mazos, aparecerán aquí.</ThemedText>
+                    <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
                   </>
                 )}
               </ThemedView>
@@ -240,6 +424,29 @@ export default function DecksScreen() {
             )}
           />
           {showScrollTop ? <ScrollToTopButton onPress={scrollToTop} /> : null}
+          <ConfirmDeleteDialog
+            visible={deleteOpen && mode === 'list'}
+            title={deleteCopy.title}
+            message={deleteCopy.message}
+            busy={deleting}
+            error={deleteError}
+            onCancel={closeDelete}
+            onConfirm={() => void confirmDelete()}
+          />
+          <TagAssignScreen
+            visible={tagAction != null && mode === 'list'}
+            mode={tagAction ?? 'add'}
+            hint={
+              tagAction === 'remove'
+                ? 'Se quitarán de los mazos seleccionados.'
+                : 'Se añadirán a los mazos seleccionados.'
+            }
+            extraTags={selectedDeckTags}
+            busy={tagSaving}
+            error={tagError}
+            onClose={closeTags}
+            onApply={(tags) => void (tagAction === 'remove' ? removeTags(tags) : applyTags(tags))}
+          />
         </>
       )}
     </ThemedView>
@@ -250,6 +457,11 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
   pinned: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -257,6 +469,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
     paddingBottom: Spacing.two,
+    gap: Spacing.two,
   },
   listFlex: {
     flex: 1,
@@ -273,27 +486,6 @@ const styles = StyleSheet.create({
   header: {
     gap: Spacing.three,
     marginBottom: Spacing.two,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingLeft: Spacing.three,
-  },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    lineHeight: 24,
-    paddingVertical: Spacing.two,
-  },
-  clear: {
-    minWidth: 48,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   empty: {
     gap: Spacing.two,

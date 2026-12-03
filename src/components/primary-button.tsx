@@ -27,7 +27,7 @@ export function PrimaryButton({
   const content = loading ? (
     <ActivityIndicator color={textColor} />
   ) : (
-    <ThemedText type="smallBold" style={{ color: textColor }}>
+    <ThemedText style={{ color: textColor, fontWeight: '600' }}>
       {label}
     </ThemedText>
   );

@@ -12,12 +12,13 @@ const SWIPE_THRESHOLD = 48;
 const SWIPE_DURATION = 220;
 
 interface StudyFinishedCardProps {
+  deckName: string;
   onRepeat: () => void;
   onBack: () => void;
   onPrevious: () => void;
 }
 
-export function StudyFinishedCard({ onRepeat, onBack, onPrevious }: StudyFinishedCardProps) {
+export function StudyFinishedCard({ deckName, onRepeat, onBack, onPrevious }: StudyFinishedCardProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const translateX = useSharedValue(0);
@@ -91,12 +92,14 @@ export function StudyFinishedCard({ onRepeat, onBack, onPrevious }: StudyFinishe
     <Animated.View style={[styles.card, { backgroundColor: theme.backgroundElement }, dragStyle]}>
       <GestureDetector gesture={gesture}>
         <View style={styles.message}>
-          <ThemedText style={styles.title}>Has terminado de estudiar el Mazo</ThemedText>
+          <ThemedText style={styles.title}>
+            Has terminado de estudiar {deckName.trim() || 'el mazo'}
+          </ThemedText>
         </View>
       </GestureDetector>
       <View style={styles.actions}>
         <PrimaryButton label="Repetir" onPress={onRepeat} />
-        <PrimaryButton label="Volver" variant="secondary" onPress={onBack} />
+        <PrimaryButton label="Listo" variant="secondary" onPress={onBack} />
       </View>
     </Animated.View>
   );

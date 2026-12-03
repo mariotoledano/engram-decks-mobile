@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DeckIcon } from '@/components/icons';
@@ -15,10 +15,11 @@ import { shuffleFlashcards } from '@/utils/flashcards';
 
 interface StudySessionProps {
   cards: Flashcard[];
+  deckName: string;
   emptyMessage: string;
 }
 
-export function StudySession({ cards, emptyMessage }: StudySessionProps) {
+export function StudySession({ cards, deckName, emptyMessage }: StudySessionProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const countRef = useRef(cards.length);
@@ -57,7 +58,11 @@ export function StudySession({ cards, emptyMessage }: StudySessionProps) {
   }, []);
 
   const leave = useCallback(() => {
-    router.dismissTo('/');
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace('/');
   }, []);
 
   const total = sessionCards.length;
@@ -68,18 +73,11 @@ export function StudySession({ cards, emptyMessage }: StudySessionProps) {
     <ThemedView style={styles.screen}>
       {finished ? (
         <View style={[styles.stage, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
-          <StudyFinishedCard onRepeat={repeat} onBack={leave} onPrevious={goPrevious} />
+          <StudyFinishedCard deckName={deckName} onRepeat={repeat} onBack={leave} onPrevious={goPrevious} />
         </View>
       ) : card ? (
         <>
           <View style={styles.playStage}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Tarjeta anterior"
-              disabled={index === 0}
-              onPress={goPrevious}
-              style={styles.edge}
-            />
             <StudyCard
               key={`${round}-${card.id}`}
               card={card}
@@ -87,13 +85,6 @@ export function StudySession({ cards, emptyMessage }: StudySessionProps) {
               canGoNext={index < total}
               onPrevious={goPrevious}
               onNext={goNext}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Tarjeta siguiente"
-              disabled={index >= total}
-              onPress={goNext}
-              style={styles.edge}
             />
           </View>
           <View
@@ -108,7 +99,7 @@ export function StudySession({ cards, emptyMessage }: StudySessionProps) {
         </>
       ) : (
         <ThemedView style={styles.empty}>
-          <ThemedText type="smallBold">{emptyMessage}</ThemedText>
+          <ThemedText>{emptyMessage}</ThemedText>
         </ThemedView>
       )}
     </ThemedView>
@@ -133,13 +124,9 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'stretch',
+    paddingHorizontal: Spacing.three,
     paddingTop: Spacing.four,
     paddingBottom: Spacing.three,
-  },
-  edge: {
-    width: 44,
   },
   countRow: {
     width: '100%',
