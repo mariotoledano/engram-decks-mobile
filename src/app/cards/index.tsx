@@ -694,13 +694,12 @@ export default function CardsScreen() {
             }
             ListHeaderComponent={wrapHeader(listHeader)}
             ListEmptyComponent={
-              <ThemedView style={styles.empty}>
+              <ThemedView style={[styles.empty, filtering ? null : styles.emptyIdle]}>
                 {filtering ? (
                   <ThemedText>Ninguna tarjeta coincide</ThemedText>
                 ) : (
                   <>
-                    <ThemedText>No hay tarjetas</ThemedText>
-                    <ThemedText themeColor="textSecondary">Cuando haya tarjetas, aparecerán aquí.</ThemedText>
+                    <ThemedText themeColor="textSecondary">No hay tarjetas creadas</ThemedText>
                     <PrimaryButton label="Crear tarjeta" onPress={() => router.push('/cards/new')} />
                   </>
                 )}
@@ -834,7 +833,9 @@ const styles = StyleSheet.create({
   },
   empty: {
     gap: Spacing.two,
-    paddingVertical: Spacing.five,
+  },
+  emptyIdle: {
+    marginTop: Spacing.four,
   },
   banner: {
     borderRadius: Spacing.three,

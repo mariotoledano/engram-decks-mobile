@@ -1,65 +1,52 @@
-import { apiRequest } from '@/services/api-client';
-import type {
-  CreateFlashcardRequest,
-  Flashcard,
-  PatchFlashcardRequest,
-  ReorderFlashcardsRequest,
-  UpdateFlashcardRequest,
-} from '@/types/api';
+import { getDataMode } from '@/services/data-mode';
+import * as localFlashcards from '@/services/local/flashcards';
+import * as remoteFlashcards from '@/services/remote/flashcards';
+import type { CreateFlashcardRequest, Flashcard, PatchFlashcardRequest, UpdateFlashcardRequest } from '@/types/api';
+
+function flashcards() {
+  return getDataMode() === 'local' ? localFlashcards : remoteFlashcards;
+}
 
 export function listFlashcards(): Promise<Flashcard[]> {
-  return apiRequest<Flashcard[]>('/api/v1/flashcards');
+  return flashcards().listFlashcards();
 }
 
 export function getFlashcard(id: string): Promise<Flashcard> {
-  return apiRequest<Flashcard>(`/api/v1/flashcards/${encodeURIComponent(id)}`);
+  return flashcards().getFlashcard(id);
 }
 
 export function createFlashcard(body: CreateFlashcardRequest): Promise<Flashcard> {
-  return apiRequest<Flashcard>('/api/v1/flashcards', { method: 'POST', body });
+  return flashcards().createFlashcard(body);
 }
 
 export function updateFlashcard(id: string, body: UpdateFlashcardRequest): Promise<Flashcard> {
-  return apiRequest<Flashcard>(`/api/v1/flashcards/${encodeURIComponent(id)}`, { method: 'PUT', body });
+  return flashcards().updateFlashcard(id, body);
 }
 
 export function patchFlashcard(id: string, body: PatchFlashcardRequest): Promise<Flashcard> {
-  return apiRequest<Flashcard>(`/api/v1/flashcards/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+  return flashcards().patchFlashcard(id, body);
 }
 
 export function deleteFlashcard(id: string): Promise<void> {
-  return apiRequest<void>(`/api/v1/flashcards/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return flashcards().deleteFlashcard(id);
 }
 
 export function linkFlashcard(deckId: string, flashcardId: string): Promise<void> {
-  return apiRequest<void>(
-    `/api/v1/decks/${encodeURIComponent(deckId)}/flashcards/${encodeURIComponent(flashcardId)}`,
-    { method: 'PUT' },
-  );
+  return flashcards().linkFlashcard(deckId, flashcardId);
 }
 
 export function unlinkFlashcard(deckId: string, flashcardId: string): Promise<void> {
-  return apiRequest<void>(
-    `/api/v1/decks/${encodeURIComponent(deckId)}/flashcards/${encodeURIComponent(flashcardId)}`,
-    { method: 'DELETE' },
-  );
+  return flashcards().unlinkFlashcard(deckId, flashcardId);
 }
 
 export function listFlashcardsByDeck(deckId: string): Promise<Flashcard[]> {
-  return apiRequest<Flashcard[]>(`/api/v1/decks/${encodeURIComponent(deckId)}/flashcards`);
+  return flashcards().listFlashcardsByDeck(deckId);
 }
 
 export function moveFlashcard(deckId: string, flashcardId: string, position: number): Promise<Flashcard[]> {
-  return apiRequest<Flashcard[]>(
-    `/api/v1/decks/${encodeURIComponent(deckId)}/flashcards/${encodeURIComponent(flashcardId)}/position`,
-    { method: 'PUT', body: { position } },
-  );
+  return flashcards().moveFlashcard(deckId, flashcardId, position);
 }
 
 export function reorderFlashcards(deckId: string, flashcardIds: string[]): Promise<Flashcard[]> {
-  const body: ReorderFlashcardsRequest = { flashcardIds };
-  return apiRequest<Flashcard[]>(`/api/v1/decks/${encodeURIComponent(deckId)}/flashcards/order`, {
-    method: 'PUT',
-    body,
-  });
+  return flashcards().reorderFlashcards(deckId, flashcardIds);
 }

@@ -1,38 +1,28 @@
-import { apiRequest } from '@/services/api-client';
-import type { ConfirmWipeRequest, Flashcard, MaintenanceSummary } from '@/types/api';
+import { getDataMode } from '@/services/data-mode';
+import * as localMaintenance from '@/services/local/maintenance';
+import * as remoteMaintenance from '@/services/remote/maintenance';
+import type { Flashcard, MaintenanceSummary } from '@/types/api';
 
-const WIPE: ConfirmWipeRequest = { confirm: 'BORRAR' };
+function maintenance() {
+  return getDataMode() === 'local' ? localMaintenance : remoteMaintenance;
+}
 
 export function getMaintenanceSummary(): Promise<MaintenanceSummary> {
-  return apiRequest<MaintenanceSummary>('/api/v1/maintenance/summary');
+  return maintenance().getMaintenanceSummary();
 }
 
 export function listMaintenanceFlashcards(query: string, tag: string, deckId?: string): Promise<Flashcard[]> {
-  const trimmedQuery = query.trim();
-  const trimmedTag = tag.trim();
-  const trimmedDeckId = deckId?.trim() ?? '';
-  const parts: string[] = [];
-  if (trimmedQuery) {
-    parts.push(`q=${encodeURIComponent(trimmedQuery)}`);
-  }
-  if (trimmedTag) {
-    parts.push(`tag=${encodeURIComponent(trimmedTag)}`);
-  }
-  if (trimmedDeckId) {
-    parts.push(`deckId=${encodeURIComponent(trimmedDeckId)}`);
-  }
-  const suffix = parts.length > 0 ? `?${parts.join('&')}` : '';
-  return apiRequest<Flashcard[]>(`/api/v1/maintenance/flashcards${suffix}`);
+  return maintenance().listMaintenanceFlashcards(query, tag, deckId);
 }
 
 export function deleteAllDecks(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/decks', { method: 'DELETE', body: WIPE });
+  return maintenance().deleteAllDecks();
 }
 
 export function deleteAllFlashcards(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/flashcards', { method: 'DELETE', body: WIPE });
+  return maintenance().deleteAllFlashcards();
 }
 
 export function deleteUnlinkedFlashcards(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/unlinked', { method: 'DELETE', body: WIPE });
+  return maintenance().deleteUnlinkedFlashcards();
 }

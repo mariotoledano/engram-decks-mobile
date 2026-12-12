@@ -390,13 +390,12 @@ export default function DecksScreen() {
             }
             ListHeaderComponent={wrapHeader(listHeader)}
             ListEmptyComponent={
-              <ThemedView style={styles.empty}>
+              <ThemedView style={[styles.empty, searching ? null : styles.emptyIdle]}>
                 {searching ? (
                   <ThemedText>Ningún mazo coincide con la búsqueda</ThemedText>
                 ) : (
                   <>
-                    <ThemedText>No hay mazos</ThemedText>
-                    <ThemedText themeColor="textSecondary">Cuando haya mazos, aparecerán aquí.</ThemedText>
+                    <ThemedText themeColor="textSecondary">No hay mazos creados</ThemedText>
                     <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
                   </>
                 )}
@@ -489,7 +488,9 @@ const styles = StyleSheet.create({
   },
   empty: {
     gap: Spacing.two,
-    paddingVertical: Spacing.five,
+  },
+  emptyIdle: {
+    marginTop: Spacing.four,
   },
   banner: {
     borderRadius: Spacing.three,

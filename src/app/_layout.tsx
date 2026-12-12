@@ -2,7 +2,7 @@ import 'react-native-gesture-handler';
 
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { BackLink } from '@/components/back-link';
@@ -10,16 +10,32 @@ import { HomeBackLink } from '@/components/home-back-link';
 import { ScreenHeader } from '@/components/screen-header';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { hydrateDataMode } from '@/services/data-mode';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const theme = useTheme();
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    SplashScreen.hideAsync();
+    let active = true;
+    void hydrateDataMode().finally(() => {
+      if (!active) {
+        return;
+      }
+      setReady(true);
+      void SplashScreen.hideAsync();
+    });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  if (!ready) {
+    return null;
+  }
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

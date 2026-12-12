@@ -13,6 +13,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { getDataMode } from '@/services/data-mode';
 import { listDecks } from '@/services/decks';
 import { clearFreeStudyDeck, loadFreeStudyDeck } from '@/services/free-study-cache';
 import type { Deck } from '@/types/api';
@@ -23,6 +24,8 @@ export default function HomeScreen() {
   const theme = useTheme();
   const navigation = useNavigation();
   const decksRef = useRef<Deck[] | null>(null);
+  const seenMode = useRef(getDataMode());
+  const requestId = useRef(0);
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -31,6 +34,8 @@ export default function HomeScreen() {
   const [resumeError, setResumeError] = useState<string | null>(null);
 
   const loadDecks = useCallback(async (mode: 'initial' | 'refresh') => {
+    const request = ++requestId.current;
+    const source = getDataMode();
     if (mode === 'initial') {
       setLoading(true);
     } else {
@@ -39,15 +44,23 @@ export default function HomeScreen() {
 
     try {
       const data = await listDecks();
+      if (request !== requestId.current || getDataMode() !== source) {
+        return;
+      }
       const sorted = [...data].sort(compareDecksByRecentStudy);
       decksRef.current = sorted;
       setDecks(sorted);
       setError(null);
     } catch (requestError) {
+      if (request !== requestId.current || getDataMode() !== source) {
+        return;
+      }
       setError(requestErrorMessage(requestError));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -57,7 +70,7 @@ export default function HomeScreen() {
         <IconButton
           icon={GearIcon}
           accessibilityLabel="Configuración"
-          onPress={() => router.push('/settings' as Href)}
+          onPress={() => router.push('/settings')}
         />
       ),
     });
@@ -65,6 +78,13 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      const current = getDataMode();
+      if (seenMode.current !== current) {
+        seenMode.current = current;
+        decksRef.current = null;
+        setDecks(null);
+        setError(null);
+      }
       void loadDecks(decksRef.current === null ? 'initial' : 'refresh');
     }, [loadDecks]),
   );
@@ -136,8 +156,7 @@ export default function HomeScreen() {
           }
           ListEmptyComponent={
             <ThemedView style={styles.empty}>
-              <ThemedText>No hay mazos</ThemedText>
-              <ThemedText themeColor="textSecondary">Cuando haya mazos, aparecerán aquí.</ThemedText>
+              <ThemedText themeColor="textSecondary">No hay mazos creados</ThemedText>
               <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
             </ThemedView>
           }
@@ -181,7 +200,7 @@ const styles = StyleSheet.create({
   },
   empty: {
     gap: Spacing.two,
-    paddingVertical: Spacing.five,
+    marginTop: -Spacing.three,
   },
   banner: {
     borderRadius: Spacing.three,

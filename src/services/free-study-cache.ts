@@ -1,12 +1,21 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getDataMode } from '@/services/data-mode';
 import type { Flashcard } from '@/types/api';
 
-const STORAGE_KEY = 'engram.free-study-deck';
+const LEGACY_STORAGE_KEY = 'engram.free-study-deck';
+
+function storageKey(): string {
+  return `${LEGACY_STORAGE_KEY}.${getDataMode()}`;
+}
 
 export async function loadFreeStudyDeck(): Promise<Flashcard[] | null> {
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const key = storageKey();
+    let raw = await AsyncStorage.getItem(key);
+    if (raw == null && getDataMode() === 'remote') {
+      raw = await adoptLegacyDeck(key);
+    }
     if (!raw) {
       return null;
     }
@@ -17,11 +26,21 @@ export async function loadFreeStudyDeck(): Promise<Flashcard[] | null> {
 }
 
 export function saveFreeStudyDeck(cards: Flashcard[]): Promise<void> {
-  return AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+  return AsyncStorage.setItem(storageKey(), JSON.stringify(cards));
 }
 
 export function clearFreeStudyDeck(): Promise<void> {
-  return AsyncStorage.removeItem(STORAGE_KEY);
+  return AsyncStorage.removeItem(storageKey());
+}
+
+async function adoptLegacyDeck(key: string): Promise<string | null> {
+  const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+  if (legacy == null) {
+    return null;
+  }
+  await AsyncStorage.setItem(key, legacy);
+  await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
+  return legacy;
 }
 
 function parseDeck(raw: string): Flashcard[] | null {
