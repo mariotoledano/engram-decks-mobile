@@ -1,12 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { activateLocalLibrary } from '@/services/local/library-sync';
+import { getApiBaseUrl, hydrateServerUrl } from '@/services/server-url';
 
 export type DataMode = 'local' | 'remote';
 
 const STORAGE_KEY = 'engram.data-mode';
 
-let mode: DataMode = 'remote';
+let mode: DataMode = 'local';
 let persist: Promise<void> = Promise.resolve();
 
 export function getDataMode(): DataMode {
@@ -18,11 +19,22 @@ export function dataModeLabel(value: DataMode): string {
 }
 
 export async function hydrateDataMode(): Promise<DataMode> {
+  await hydrateServerUrl();
+  let stored: string | null = null;
   try {
-    const stored = await AsyncStorage.getItem(STORAGE_KEY);
-    mode = stored === 'local' ? 'local' : 'remote';
+    stored = await AsyncStorage.getItem(STORAGE_KEY);
   } catch {
-    mode = 'remote';
+    stored = null;
+  }
+
+  const remote = stored === 'remote' && getApiBaseUrl() != null;
+  mode = remote ? 'remote' : 'local';
+  if (stored === 'remote' && !remote) {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEY, 'local');
+    } catch {
+      // The in-memory mode is already local.
+    }
   }
   if (mode === 'local') {
     await activateLocalLibrary();
@@ -31,6 +43,9 @@ export async function hydrateDataMode(): Promise<DataMode> {
 }
 
 export function setDataMode(next: DataMode): Promise<void> {
+  if (next === 'remote' && getApiBaseUrl() == null) {
+    return Promise.reject(new Error('Indica la dirección del servidor.'));
+  }
   const previous = mode;
   mode = next;
   const write = persist.then(async () => {

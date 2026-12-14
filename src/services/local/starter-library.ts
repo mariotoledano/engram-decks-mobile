@@ -10,6 +10,7 @@ const CREATED_AT = '2026-12-11T21:00:00.000Z';
 /** First library on a phone that has none yet: two small decks. */
 export function starterLibrary(): LibrarySnapshot {
   return {
+    libraryName: 'Starter',
     decks: [
       {
         id: '674a1b000000000000000001',
@@ -66,7 +67,7 @@ export function starterLibrary(): LibrarySnapshot {
         '674a1b000000000000000023',
         '674a1b000000000000000002',
         '¿Dónde quedan los cambios?',
-        'En la biblioteca activa, dentro de decks.json y flashcards.json.',
+        'En el archivo JSON de la biblioteca activa.',
         ['estudio'],
       ),
     ],

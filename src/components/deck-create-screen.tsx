@@ -15,12 +15,12 @@ import { useTheme } from '@/hooks/use-theme';
 import { createDeck } from '@/services/decks';
 import { listTags } from '@/services/tags';
 import type { DeckCover } from '@/types/api';
+import { MAX_DECK_TAGS } from '@/utils/assign-tags';
 import { filterTagNames, tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 const NAME_MAX_LENGTH = 120;
 const DESCRIPTION_MAX_LENGTH = 2000;
-const MAX_TAGS = 20;
 const TAG_PICKER_HEIGHT = 180;
 const DEFAULT_TAG = 'Nuevo mazo';
 const DEFAULT_COVER: DeckCover = { type: 'COLOR', value: DEFAULT_DECK_COVER_COLOR };
@@ -100,8 +100,8 @@ export function DeckCreateScreen() {
         return;
       }
       const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!alreadySelected && selectedTags.length >= MAX_TAGS) {
-        setTagNotice('Puedes asignar como máximo 20 etiquetas.');
+      if (!alreadySelected && selectedTags.length >= MAX_DECK_TAGS) {
+        setTagNotice(`Puedes asignar como máximo ${MAX_DECK_TAGS} etiquetas.`);
         return;
       }
       setTagNotice(null);

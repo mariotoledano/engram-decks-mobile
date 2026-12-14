@@ -22,6 +22,7 @@ interface TagAssignScreenProps {
   mode: TagScreenMode;
   hint: string;
   extraTags?: readonly string[];
+  maxTags?: number;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -33,6 +34,7 @@ export function TagAssignScreen({
   mode,
   hint,
   extraTags = [],
+  maxTags = MAX_TAGS,
   busy,
   error,
   onClose,
@@ -115,8 +117,8 @@ export function TagAssignScreen({
         return;
       }
       const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!removing && !alreadySelected && selectedTags.length >= MAX_TAGS) {
-        setNotice('Puedes asignar como máximo 20 etiquetas.');
+      if (!removing && !alreadySelected && selectedTags.length >= maxTags) {
+        setNotice(`Puedes asignar como máximo ${maxTags} etiquetas.`);
         return;
       }
       setNotice(null);
@@ -124,7 +126,7 @@ export function TagAssignScreen({
         alreadySelected ? current.filter((item) => tagKey(item) !== key) : [...current, tag],
       );
     },
-    [busy, removing, selectedTags, visibleTags],
+    [busy, maxTags, removing, selectedTags, visibleTags],
   );
 
   const apply = useCallback(() => {

@@ -25,6 +25,7 @@ export interface LibraryCard {
 }
 
 export interface LibrarySnapshot {
+  libraryName: string;
   decks: LibraryDeck[];
   cards: LibraryCard[];
 }
@@ -56,28 +57,53 @@ export function isLibraryId(id: string): boolean {
   return id.length > 0 && id.length <= MAX_LIBRARY_ID_LENGTH && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
 }
 
-export function parseLibrary(decksText: string, cardsText: string): LibrarySnapshot {
-  const decks = parseDocuments(decksText, 'decks.json').map(parseDeck);
-  const cards = parseDocuments(cardsText, 'flashcards.json').map(parseCard);
-  rememberIds(decks.map((deck) => deck.id), 'decks.json');
-  rememberIds(cards.map((card) => card.id), 'flashcards.json');
-  return linkLibrary(decks, cards);
+export function parseLibrary(text: string, fallbackName = ''): LibrarySnapshot {
+  const trimmed = text.replace(/^\uFEFF/, '').trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed) as unknown;
+  } catch {
+    throw new Error('El archivo no es un JSON válido.');
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed.decks) || !Array.isArray(parsed.flashcards)) {
+    throw new Error('El archivo tiene que incluir libraryName, decks y flashcards.');
+  }
+  return linkLibrary(readLibraryName(parsed.libraryName, fallbackName), parsed.decks, parsed.flashcards);
 }
 
-export function serializeLibrary(snapshot: LibrarySnapshot): { decks: string; cards: string } {
-  return {
-    decks: serialize(snapshot.decks.map(deckDocument)),
-    cards: serialize(snapshot.cards.map(cardDocument)),
-  };
+/** Reads a library that is still stored as the old decks.json and flashcards.json pair. */
+export function parseLibraryPair(decksText: string, cardsText: string, libraryName: string): LibrarySnapshot {
+  return linkLibrary(
+    libraryName,
+    parseDocuments(decksText, 'los mazos'),
+    parseDocuments(cardsText, 'las tarjetas'),
+  );
 }
 
-function linkLibrary(decks: LibraryDeck[], cards: LibraryCard[]): LibrarySnapshot {
+export function serializeLibrary(snapshot: LibrarySnapshot): string {
+  return `${JSON.stringify(
+    {
+      libraryName: snapshot.libraryName,
+      decks: snapshot.decks.map(deckDocument),
+      flashcards: snapshot.cards.map(cardDocument),
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+function linkLibrary(libraryName: string, deckValues: readonly unknown[], cardValues: readonly unknown[]): LibrarySnapshot {
+  const decks = deckValues.map(parseDeck);
+  const cards = cardValues.map(parseCard);
+  rememberIds(decks.map((deck) => deck.id), 'los mazos');
+  rememberIds(cards.map((card) => card.id), 'las tarjetas');
   const deckIds = new Set(decks.map((deck) => deck.id));
   const linkedCards = cards.map((card) => ({
     ...card,
     deckIds: card.deckIds.filter((id) => deckIds.has(id)),
   }));
   return {
+    libraryName,
     decks: decks.map((deck) => ({ ...deck, flashcardOrder: orderFor(deck, linkedCards) })),
     cards: linkedCards,
   };
@@ -107,11 +133,11 @@ function orderFor(deck: LibraryDeck, cards: readonly LibraryCard[]): string[] {
 }
 
 function parseDeck(value: unknown): LibraryDeck {
-  const document = requireDocument(value, 'decks.json');
+  const document = requireDocument(value, 'Un mazo');
   const timestamp = new Date().toISOString();
   const createdAt = readDate(document.createdAt) ?? timestamp;
   return {
-    id: readId(document._id),
+    id: readDocumentId(document),
     name: readRequiredText(document.name, 'A un mazo le falta el nombre.'),
     description: readOptionalText(document.description),
     tags: readTags(document.tags),
@@ -124,11 +150,11 @@ function parseDeck(value: unknown): LibraryDeck {
 }
 
 function parseCard(value: unknown): LibraryCard {
-  const document = requireDocument(value, 'flashcards.json');
+  const document = requireDocument(value, 'Una tarjeta');
   const timestamp = new Date().toISOString();
   const createdAt = readDate(document.createdAt) ?? timestamp;
   return {
-    id: readId(document._id),
+    id: readDocumentId(document),
     deckIds: readIdList(document.deckIds, 'deckIds'),
     front: readRequiredText(document.front, 'A una tarjeta le falta el anverso.'),
     back: readRequiredText(document.back, 'A una tarjeta le falta el reverso.'),
@@ -139,44 +165,29 @@ function parseCard(value: unknown): LibraryCard {
 }
 
 function deckDocument(deck: LibraryDeck): Record<string, unknown> {
-  const document: Record<string, unknown> = {
-    _id: extendedId(deck.id),
+  return {
+    id: deck.id,
     name: deck.name,
     description: deck.description,
     tags: deck.tags,
     cover: { type: deck.coverType, value: deck.coverValue },
-    createdAt: extendedDate(deck.createdAt),
-    updatedAt: extendedDate(deck.updatedAt),
+    flashcardOrder: deck.flashcardOrder,
+    createdAt: deck.createdAt,
+    updatedAt: deck.updatedAt,
+    lastTimeStudiedAt: deck.lastTimeStudiedAt,
   };
-  if (deck.lastTimeStudiedAt != null) {
-    document.lastTimeStudiedAt = extendedDate(deck.lastTimeStudiedAt);
-  }
-  document.flashcardOrder = deck.flashcardOrder;
-  return document;
 }
 
 function cardDocument(card: LibraryCard): Record<string, unknown> {
   return {
-    _id: extendedId(card.id),
+    id: card.id,
     deckIds: card.deckIds,
     front: card.front,
     back: card.back,
     tags: card.tags,
-    createdAt: extendedDate(card.createdAt),
-    updatedAt: extendedDate(card.updatedAt),
+    createdAt: card.createdAt,
+    updatedAt: card.updatedAt,
   };
-}
-
-function extendedId(id: string): string | { $oid: string } {
-  return /^[a-f0-9]{24}$/.test(id) ? { $oid: id } : id;
-}
-
-function extendedDate(iso: string): { $date: string } {
-  return { $date: iso };
-}
-
-function serialize(documents: unknown[]): string {
-  return `${JSON.stringify(documents, null, 2)}\n`;
 }
 
 function parseDocuments(text: string, label: string): unknown[] {
@@ -217,9 +228,23 @@ function parseDocuments(text: string, label: string): unknown[] {
   }
 }
 
+function readLibraryName(value: unknown, fallbackName: string): string {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+  if (value != null && typeof value !== 'string') {
+    throw new Error('El nombre de la biblioteca tiene que ser texto.');
+  }
+  const fallback = fallbackName.trim();
+  if (fallback.length === 0) {
+    throw new Error('A la biblioteca le falta el nombre.');
+  }
+  return fallback;
+}
+
 function requireDocument(value: unknown, label: string): Record<string, unknown> {
   if (!isRecord(value)) {
-    throw new Error(`${label} tiene que ser una lista de documentos.`);
+    throw new Error(`${label} tiene que ser un documento.`);
   }
   return value;
 }
@@ -234,6 +259,16 @@ function rememberIds(ids: readonly string[], label: string): void {
   }
 }
 
+function readDocumentId(document: Record<string, unknown>): string {
+  if (document.id != null) {
+    return readId(document.id);
+  }
+  if (document._id != null) {
+    return readId(document._id);
+  }
+  throw new Error('A un documento le falta el id.');
+}
+
 function readId(value: unknown): string {
   if (typeof value === 'string' && value.trim().length > 0) {
     return value.trim();
@@ -241,7 +276,7 @@ function readId(value: unknown): string {
   if (isRecord(value) && typeof value.$oid === 'string' && value.$oid.trim().length > 0) {
     return value.$oid.trim().toLowerCase();
   }
-  throw new Error('A un documento le falta _id.');
+  throw new Error('A un documento le falta el id.');
 }
 
 function readDate(value: unknown): string | null {

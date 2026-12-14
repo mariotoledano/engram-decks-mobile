@@ -10,6 +10,14 @@ import { useTheme } from '@/hooks/use-theme';
 import { dataModeLabel, getDataMode, setDataMode, type DataMode } from '@/services/data-mode';
 import { libraryIdFromName } from '@/services/local/library-format';
 import {
+  getApiBaseUrl,
+  getSavedServerUrl,
+  normalizeServerUrl,
+  probeServer,
+  saveServerUrl,
+} from '@/services/server-url';
+import { downloadServerLibrary } from '@/services/library-download';
+import {
   createLibrary,
   exportActiveLibrary,
   getActiveLibraryId,
@@ -27,6 +35,8 @@ const OPTIONS: { id: DataMode; label: string }[] = [
 export default function SettingsScreen() {
   const theme = useTheme();
   const [mode, setMode] = useState(getDataMode);
+  const [panel, setPanel] = useState<DataMode>(getDataMode);
+  const [serverInput, setServerInput] = useState(() => getSavedServerUrl() ?? getApiBaseUrl() ?? '');
   const [libraries, setLibraries] = useState<string[]>([]);
   const [activeLibrary, setActiveLibrary] = useState<string | null>(null);
   const [libraryName, setLibraryName] = useState('');
@@ -77,21 +87,59 @@ export default function SettingsScreen() {
   };
 
   const choose = (next: DataMode) => {
-    if (next === mode || savingRef.current) {
+    if (savingRef.current || next === panel) {
       return;
     }
-    setMode(next);
+    if (next === 'remote') {
+      setError(null);
+      setNotice(null);
+      setPanel('remote');
+      setServerInput(getSavedServerUrl() ?? getApiBaseUrl() ?? '');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setPanel('local');
+    if (mode === 'local') {
+      return;
+    }
+    setMode('local');
     run(async () => {
       try {
-        await setDataMode(next);
+        await setDataMode('local');
       } catch (caught) {
-        setMode(getDataMode());
+        const current = getDataMode();
+        setMode(current);
+        setPanel(current);
         throw caught;
       }
     });
   };
 
-  const folderName = libraryIdFromName(libraryName);
+  const connect = () => {
+    run(async () => {
+      const normalized = normalizeServerUrl(serverInput);
+      if (!normalized.ok) {
+        throw new Error(normalized.message);
+      }
+      await probeServer(normalized.url);
+      await saveServerUrl(normalized.url);
+      try {
+        await setDataMode('remote');
+      } catch (caught) {
+        const current = getDataMode();
+        setMode(current);
+        setPanel(current);
+        throw caught;
+      }
+      setMode('remote');
+      setPanel('remote');
+      setServerInput(normalized.url);
+      return `Conectado a ${normalized.url}.`;
+    });
+  };
+
+  const fileId = libraryIdFromName(libraryName);
 
   return (
     <ScrollView
@@ -104,7 +152,7 @@ export default function SettingsScreen() {
       </ThemedText>
       <ThemedView accessibilityRole="tablist" style={styles.options}>
         {OPTIONS.map((option) => {
-          const selected = mode === option.id;
+          const selected = panel === option.id;
           return (
             <Pressable
               key={option.id}
@@ -126,12 +174,59 @@ export default function SettingsScreen() {
       </ThemedView>
       <ThemedText themeColor="textSecondary">Ahora mismo: {dataModeLabel(mode)}</ThemedText>
 
-      {mode === 'local' ? (
+      {panel === 'remote' ? (
+        <>
+          <ThemedText type="heading">Servidor</ThemedText>
+          <ThemedText themeColor="textSecondary">
+            Dirección que imprime el backend al arrancar. El teléfono y el ordenador tienen que estar en la misma
+            Wi-Fi. Si omites el puerto, se usa el 8080.
+          </ThemedText>
+          <TextInput
+            value={serverInput}
+            onChangeText={setServerInput}
+            placeholder="192.168.1.20"
+            placeholderTextColor={theme.textSecondary}
+            accessibilityLabel="Dirección del servidor"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            editable={!saving}
+            onSubmitEditing={connect}
+            style={[
+              styles.input,
+              {
+                color: theme.text,
+                backgroundColor: theme.backgroundElement,
+                borderColor: theme.line,
+              },
+            ]}
+          />
+          <PrimaryButton
+            label="Conectar"
+            disabled={saving || serverInput.trim().length === 0}
+            onPress={connect}
+          />
+          <PrimaryButton
+            label="Descargar biblioteca"
+            variant="secondary"
+            disabled={saving || serverInput.trim().length === 0}
+            onPress={() => {
+              run(async () => {
+                const filename = await downloadServerLibrary(serverInput);
+                return `Archivo ${filename} listo.`;
+              });
+            }}
+          />
+        </>
+      ) : null}
+
+      {panel === 'local' ? (
         <>
           <ThemedText type="heading">Biblioteca</ThemedText>
           <ThemedText themeColor="textSecondary">
-            Cada biblioteca es una carpeta con decks.json y flashcards.json. La activa se carga en el teléfono y cada
-            cambio se guarda en esos archivos.
+            Cada biblioteca es un archivo JSON con el nombre, los mazos y las tarjetas. La activa se carga en el
+            teléfono y cada cambio se guarda en ese archivo. En la web, si ya lo habías importado, impórtalo otra vez
+            para que el navegador pueda escribir en el archivo.
           </ThemedText>
           {libraries.map((id) => {
             const selected = id === activeLibrary;
@@ -172,7 +267,7 @@ export default function SettingsScreen() {
             autoCorrect={false}
             editable={!saving}
             onSubmitEditing={() => {
-              if (folderName.length === 0) {
+              if (fileId.length === 0) {
                 return;
               }
               run(async () => {
@@ -190,14 +285,14 @@ export default function SettingsScreen() {
               },
             ]}
           />
-          {folderName.length > 0 ? (
+          {fileId.length > 0 ? (
             <ThemedText type="small" themeColor="textSecondary">
-              Carpeta: {folderName}
+              Archivo: {fileId}.json
             </ThemedText>
           ) : null}
           <PrimaryButton
             label="Crear biblioteca"
-            disabled={saving || folderName.length === 0}
+            disabled={saving || fileId.length === 0}
             onPress={() => {
               run(async () => {
                 const id = await createLibrary(libraryName);

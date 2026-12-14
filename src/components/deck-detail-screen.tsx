@@ -22,12 +22,12 @@ import { getDeck, patchDeck } from '@/services/decks';
 import { linkFlashcard, listFlashcardsByDeck, reorderFlashcards, unlinkFlashcard } from '@/services/flashcards';
 import { listTags } from '@/services/tags';
 import type { Deck, DeckCover, Flashcard } from '@/types/api';
+import { MAX_DECK_TAGS } from '@/utils/assign-tags';
 import { filterTagNames, tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 const NAME_MAX_LENGTH = 120;
 const DESCRIPTION_MAX_LENGTH = 2000;
-const MAX_TAGS = 20;
 const TAG_PICKER_HEIGHT = 180;
 
 function routeParam(value: string | string[] | undefined): string {
@@ -315,8 +315,8 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
         return;
       }
       const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!alreadySelected && selectedTags.length >= MAX_TAGS) {
-        setTagNotice('Puedes asignar como máximo 20 etiquetas.');
+      if (!alreadySelected && selectedTags.length >= MAX_DECK_TAGS) {
+        setTagNotice(`Puedes asignar como máximo ${MAX_DECK_TAGS} etiquetas.`);
         return;
       }
       setTagNotice(null);

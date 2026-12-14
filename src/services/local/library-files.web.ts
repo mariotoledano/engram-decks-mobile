@@ -1,6 +1,8 @@
 import {
+  assertLibraryId,
   isLibraryId,
   parseLibrary,
+  parseLibraryPair,
   serializeLibrary,
   type LibrarySnapshot,
 } from '@/services/local/library-format';
@@ -8,21 +10,29 @@ import {
 const PREFIX = 'engram.library.';
 const DECKS_SUFFIX = '.decks';
 const CARDS_SUFFIX = '.cards';
+const HANDLE_DB = 'engram-library-folders';
+const HANDLE_STORE = 'files';
 
-/** Browser stand-in for the phone folder `libraries/<id>`. */
+/** The web app can write back to a file the user imported. */
+export function keepsExternalFolder(): boolean {
+  return true;
+}
+
+/** Browser stand-in for the phone file `libraries/<id>.json`. */
 export function listLibraries(): string[] {
   const store = browserStorage();
   if (store == null) {
     return [];
   }
+  migrateStore(store);
   const ids = new Set<string>();
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index);
-    if (key == null || !key.startsWith(PREFIX) || !key.endsWith(DECKS_SUFFIX)) {
+    if (key == null || !key.startsWith(PREFIX) || key.endsWith(DECKS_SUFFIX) || key.endsWith(CARDS_SUFFIX)) {
       continue;
     }
-    const id = key.slice(PREFIX.length, -DECKS_SUFFIX.length);
-    if (isLibraryId(id) && store.getItem(cardsKey(id)) != null) {
+    const id = key.slice(PREFIX.length);
+    if (isLibraryId(id) && store.getItem(key) != null) {
       ids.add(id);
     }
   }
@@ -34,44 +44,112 @@ export function isCompleteLibrary(id: string): boolean {
   if (store == null || !isLibraryId(id)) {
     return false;
   }
-  return store.getItem(decksKey(id)) != null && store.getItem(cardsKey(id)) != null;
+  migrateStore(store);
+  return store.getItem(libraryKey(id)) != null;
+}
+
+export async function migrateLegacyLibraries(): Promise<void> {
+  const store = browserStorage();
+  if (store != null) {
+    migrateStore(store);
+  }
 }
 
 export async function readLibrary(id: string): Promise<LibrarySnapshot> {
   const store = requireStorage();
-  const decks = store.getItem(decksKey(id));
-  const cards = store.getItem(cardsKey(id));
-  if (decks == null || cards == null) {
-    throw new Error('Esa carpeta tiene que contener decks.json y flashcards.json.');
+  migrateStore(store);
+  const text = store.getItem(libraryKey(id));
+  if (text == null) {
+    throw new Error(`No está la biblioteca ${id}.`);
   }
-  return parseLibrary(decks, cards);
+  return parseLibrary(text, id);
 }
 
 export async function writeLibrary(id: string, snapshot: LibrarySnapshot): Promise<void> {
   const store = requireStorage();
-  const files = serializeLibrary(snapshot);
+  migrateStore(store);
+  const text = serializeLibrary({ ...snapshot, libraryName: libraryNameFor(store, id, snapshot) });
+  await writeExternalFile(id, text);
   try {
-    store.setItem(decksKey(id), files.decks);
-    store.setItem(cardsKey(id), files.cards);
+    store.setItem(libraryKey(id), text);
   } catch {
     throw new Error('El navegador no tiene sitio para guardar la biblioteca.');
   }
 }
 
 export async function importExternalLibrary(): Promise<{ name: string; snapshot: LibrarySnapshot }> {
-  const directory = await showDirectoryPicker({ mode: 'read' });
-  const decks = await readPickedFile(directory, 'decks.json');
-  const cards = await readPickedFile(directory, 'flashcards.json');
-  return { name: directory.name, snapshot: parseLibrary(decks, cards) };
+  const handle = await showOpenFilePicker();
+  const file = await handle.getFile();
+  const snapshot = parseLibrary(await file.text(), nameFromFilename(file.name));
+  const id = assertLibraryId(snapshot.libraryName);
+  const permission = await handle.requestPermission?.({ mode: 'readwrite' });
+  if (permission == null || permission === 'granted') {
+    await rememberFile(id, handle);
+  }
+  return { name: snapshot.libraryName, snapshot };
 }
 
 export async function exportExternalLibrary(id: string): Promise<void> {
   const snapshot = await readLibrary(id);
-  const files = serializeLibrary(snapshot);
-  const parent = await showDirectoryPicker({ mode: 'readwrite' });
-  const directory = await parent.getDirectoryHandle(id, { create: true });
-  await writePickedFile(directory, 'decks.json', files.decks);
-  await writePickedFile(directory, 'flashcards.json', files.cards);
+  const handle = await showSaveFilePicker(`${id}.json`);
+  await writeHandle(handle, serializeLibrary(snapshot));
+}
+
+export async function shareLibraryText(filename: string, contents: string): Promise<void> {
+  if (typeof document === 'undefined') {
+    throw new Error('Este navegador no puede descargar archivos.');
+  }
+  const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename.replace(/[\\/]/g, '_');
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function libraryNameFor(store: Storage, id: string, snapshot: LibrarySnapshot): string {
+  const provided = snapshot.libraryName.trim();
+  if (provided.length > 0) {
+    return provided;
+  }
+  const existing = store.getItem(libraryKey(id));
+  if (existing != null) {
+    try {
+      return parseLibrary(existing, id).libraryName;
+    } catch {
+      return id;
+    }
+  }
+  return id;
+}
+
+function migrateStore(store: Storage): void {
+  const legacyIds: string[] = [];
+  for (let index = 0; index < store.length; index += 1) {
+    const key = store.key(index);
+    if (key == null || !key.startsWith(PREFIX) || !key.endsWith(DECKS_SUFFIX)) {
+      continue;
+    }
+    const id = key.slice(PREFIX.length, -DECKS_SUFFIX.length);
+    if (isLibraryId(id) && store.getItem(cardsKey(id)) != null) {
+      legacyIds.push(id);
+    }
+  }
+  for (const id of legacyIds) {
+    if (store.getItem(libraryKey(id)) == null) {
+      const decks = store.getItem(decksKey(id)) ?? '';
+      const cards = store.getItem(cardsKey(id)) ?? '';
+      store.setItem(libraryKey(id), serializeLibrary(parseLibraryPair(decks, cards, id)));
+    }
+    store.removeItem(decksKey(id));
+    store.removeItem(cardsKey(id));
+  }
+}
+
+function libraryKey(id: string): string {
+  return `${PREFIX}${id}`;
 }
 
 function decksKey(id: string): string {
@@ -97,38 +175,62 @@ function requireStorage(): Storage {
   return store;
 }
 
-async function readPickedFile(directory: WebDirectoryHandle, name: string): Promise<string> {
-  try {
-    const handle = await directory.getFileHandle(name);
-    return await (await handle.getFile()).text();
-  } catch (error) {
-    if (isPickerCancel(error)) {
-      throw error;
+function nameFromFilename(filename: string): string {
+  return filename.replace(/\.json$/i, '').trim();
+}
+
+async function showOpenFilePicker(): Promise<WebFileHandle> {
+  const picker = (
+    globalThis as {
+      showOpenFilePicker?: (options: {
+        multiple: false;
+        types: { description: string; accept: Record<string, string[]> }[];
+      }) => Promise<WebFileHandle[]>;
     }
-    throw new Error('Esa carpeta tiene que contener decks.json y flashcards.json.');
-  }
-}
-
-async function writePickedFile(directory: WebDirectoryHandle, name: string, content: string): Promise<void> {
-  const handle = await directory.getFileHandle(name, { create: true });
-  const writable = await handle.createWritable();
-  await writable.write(content);
-  await writable.close();
-}
-
-async function showDirectoryPicker(options: { mode: 'read' | 'readwrite' }): Promise<WebDirectoryHandle> {
-  const picker = (globalThis as { showDirectoryPicker?: (options: { mode: 'read' | 'readwrite' }) => Promise<WebDirectoryHandle> })
-    .showDirectoryPicker;
+  ).showOpenFilePicker;
   if (picker == null) {
-    throw new Error('Este navegador no puede elegir carpetas. Ábrelo en Chrome o Edge.');
+    throw new Error('Este navegador no puede elegir archivos. Ábrelo en Chrome o Edge.');
   }
   try {
-    return await picker(options);
+    const handles = await picker({
+      multiple: false,
+      types: [{ description: 'Biblioteca JSON', accept: { 'application/json': ['.json'] } }],
+    });
+    const handle = handles[0];
+    if (handle == null) {
+      throw new Error('No se pudo abrir el archivo.');
+    }
+    return handle;
   } catch (error) {
     if (isPickerCancel(error)) {
       throw error;
     }
-    throw new Error('No se pudo abrir el selector de carpetas.');
+    throw new Error('No se pudo abrir el selector de archivos.');
+  }
+}
+
+async function showSaveFilePicker(suggestedName: string): Promise<WebFileHandle> {
+  const picker = (
+    globalThis as {
+      showSaveFilePicker?: (options: {
+        suggestedName: string;
+        types: { description: string; accept: Record<string, string[]> }[];
+      }) => Promise<WebFileHandle>;
+    }
+  ).showSaveFilePicker;
+  if (picker == null) {
+    throw new Error('Este navegador no puede elegir archivos. Ábrelo en Chrome o Edge.');
+  }
+  try {
+    return await picker({
+      suggestedName,
+      types: [{ description: 'Biblioteca JSON', accept: { 'application/json': ['.json'] } }],
+    });
+  } catch (error) {
+    if (isPickerCancel(error)) {
+      throw error;
+    }
+    throw new Error('No se pudo abrir el selector de archivos.');
   }
 }
 
@@ -136,13 +238,75 @@ function isPickerCancel(error: unknown): boolean {
   return typeof error === 'object' && error != null && 'name' in error && error.name === 'AbortError';
 }
 
-interface WebDirectoryHandle {
-  name: string;
-  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<WebDirectoryHandle>;
-  getFileHandle(name: string, options?: { create?: boolean }): Promise<WebFileHandle>;
+async function writeExternalFile(id: string, content: string): Promise<void> {
+  const handle = await rememberedFile(id);
+  if (handle == null) {
+    return;
+  }
+  await ensureWrite(handle);
+  await writeHandle(handle, content);
+}
+
+async function ensureWrite(handle: WebFileHandle): Promise<void> {
+  let permission = await handle.queryPermission?.({ mode: 'readwrite' });
+  if (permission == null || permission === 'granted') {
+    return;
+  }
+  permission = await handle.requestPermission?.({ mode: 'readwrite' });
+  if (permission == null || permission === 'granted') {
+    return;
+  }
+  throw new Error('El navegador ya no puede escribir en ese archivo. Vuelve a importarlo.');
+}
+
+async function writeHandle(handle: WebFileHandle, content: string): Promise<void> {
+  const writable = await handle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+async function rememberFile(id: string, handle: WebFileHandle): Promise<void> {
+  await withHandleStore('readwrite', (store) => store.put(handle, id));
+}
+
+function rememberedFile(id: string): Promise<WebFileHandle | null> {
+  return withHandleStore('readonly', (store) => store.get(id)).then((value) => value ?? null);
+}
+
+function withHandleStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('El navegador no puede recordar el archivo de la biblioteca.'));
+      return;
+    }
+    const open = indexedDB.open(HANDLE_DB, 2);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains(HANDLE_STORE)) {
+        db.createObjectStore(HANDLE_STORE);
+      }
+    };
+    open.onerror = () => reject(open.error ?? new Error('No se pudo abrir el almacén de archivos.'));
+    open.onsuccess = () => {
+      const db = open.result;
+      const transaction = db.transaction(HANDLE_STORE, mode);
+      const request = run(transaction.objectStore(HANDLE_STORE));
+      request.onsuccess = () => {
+        db.close();
+        resolve(request.result);
+      };
+      request.onerror = () => {
+        db.close();
+        reject(request.error ?? new Error('No se pudo guardar el archivo de la biblioteca.'));
+      };
+    };
+  });
 }
 
 interface WebFileHandle {
-  getFile(): Promise<{ text(): Promise<string> }>;
+  name: string;
+  queryPermission?(descriptor: { mode: 'read' | 'readwrite' }): Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?(descriptor: { mode: 'read' | 'readwrite' }): Promise<'granted' | 'denied' | 'prompt'>;
+  getFile(): Promise<{ name: string; text(): Promise<string> }>;
   createWritable(): Promise<{ write(content: string): Promise<void>; close(): Promise<void> }>;
 }

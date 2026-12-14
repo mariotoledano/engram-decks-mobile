@@ -28,7 +28,7 @@ import { usePinnedSelectionList } from '@/hooks/use-pinned-selection-list';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteDeck, listDecks, patchDeck } from '@/services/decks';
 import type { Deck } from '@/types/api';
-import { saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
+import { MAX_DECK_TAGS, saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
 import { editDeckHref, normalizeSearchText, searchDeckHref, searchDecks, studyDeckHref } from '@/utils/decks';
 import { EMPTY_SELECTION, includeSelected } from '@/utils/pinned-selection';
 import { requestErrorMessage } from '@/utils/request-feedback';
@@ -231,6 +231,7 @@ export default function DecksScreen() {
           selectedDecks.map((deck) => ({ id: deck.id, label: deck.name, tags: deck.tags })),
           adding,
           (id, tags) => patchDeck(id, { tags }),
+          MAX_DECK_TAGS,
         );
         if (updated.length > 0) {
           const byId = new Map(updated.map((deck) => [deck.id, deck]));
@@ -441,6 +442,7 @@ export default function DecksScreen() {
                 : 'Se añadirán a los mazos seleccionados.'
             }
             extraTags={selectedDeckTags}
+            maxTags={MAX_DECK_TAGS}
             busy={tagSaving}
             error={tagError}
             onClose={closeTags}

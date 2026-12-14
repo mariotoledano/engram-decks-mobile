@@ -1,12 +1,14 @@
 import Constants from 'expo-constants';
 
 /**
- * Backend origin.
+ * Development fallback for the API origin.
  * A phone cannot reach the PC via localhost. In Expo Go the packager host is
- * already the PC's LAN address, so the API uses that host on port 8080.
- * Set EXPO_PUBLIC_API_BASE_URL to override (Android emulator: http://10.0.2.2:8080).
+ * the PC's LAN address, so the API uses that host on port 8080.
+ * Set EXPO_PUBLIC_API_BASE_URL in .env.local to override
+ * (Android emulator: http://10.0.2.2:8080). Installed builds use the address
+ * saved on the device.
  */
-const API_PORT = 8080;
+export const API_PORT = 8080;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 function hostFromUri(value: string | undefined): string | undefined {
@@ -69,7 +71,8 @@ function parseConfiguredBaseUrl(value: string | undefined): { url: string; host:
   }
 }
 
-function resolveApiBaseUrl(): string {
+/** Expo Go or `.env.local`. Null when this build has no development host. */
+export function developmentApiBaseUrl(): string | null {
   const configured = parseConfiguredBaseUrl(
     process.env.EXPO_PUBLIC_API_BASE_URL?.trim().replace(/\/$/, ''),
   );
@@ -82,9 +85,7 @@ function resolveApiBaseUrl(): string {
     return `http://${host}:${API_PORT}`;
   }
 
-  return configured?.url ?? `http://localhost:${API_PORT}`;
+  return null;
 }
-
-export const API_BASE_URL = resolveApiBaseUrl();
 
 export const API_TIMEOUT_MS = 15000;

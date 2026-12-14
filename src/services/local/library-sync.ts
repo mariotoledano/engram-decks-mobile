@@ -6,7 +6,9 @@ import {
   exportExternalLibrary,
   importExternalLibrary,
   isCompleteLibrary,
+  keepsExternalFolder,
   listLibraries,
+  migrateLegacyLibraries,
   readLibrary,
   writeLibrary,
 } from '@/services/local/library-files';
@@ -31,6 +33,7 @@ export function listLibraryIds(): string[] {
 /** Opens SQLite, creates `starter` when the phone has no libraries, and loads the active one. */
 export async function activateLocalLibrary(): Promise<void> {
   await getDatabase();
+  await migrateLegacyLibraries();
   const ids = listLibraries();
   if (ids.length === 0) {
     let preferred = STARTER_LIBRARY_ID;
@@ -64,7 +67,7 @@ export async function createLibrary(name: string): Promise<string> {
   if (isCompleteLibrary(id)) {
     throw new Error(`Ya existe la biblioteca ${id}.`);
   }
-  await writeLibrary(id, { decks: [], cards: [] });
+  await writeLibrary(id, { libraryName: name.trim(), decks: [], cards: [] });
   await openLibrary(id, { force: true });
   return id;
 }
@@ -73,7 +76,18 @@ export async function importLibrary(): Promise<string> {
   const picked = await importExternalLibrary();
   const id = assertLibraryId(picked.name);
   if (isCompleteLibrary(id)) {
-    throw new Error(`Ya existe la biblioteca ${id}.`);
+    if (!keepsExternalFolder()) {
+      throw new Error(`Ya existe la biblioteca ${id}.`);
+    }
+    if (activeLibraryId === id) {
+      await withDatabase(async (db) => {
+        await writeLibrary(id, await readSnapshot(db));
+      });
+    } else {
+      await writeLibrary(id, await readLibrary(id));
+      await openLibrary(id, { force: true });
+    }
+    return id;
   }
   await writeLibrary(id, picked.snapshot);
   await openLibrary(id, { force: true });
@@ -142,6 +156,7 @@ async function readSnapshot(db: SQLiteDatabase): Promise<LibrarySnapshot> {
   );
   const membership = await selectDeckIdMap(db);
   return {
+    libraryName: '',
     decks: decks.map(toLibraryDeck),
     cards: cards.map((card) => toLibraryCard(card, membership.get(card.id) ?? [])),
   };

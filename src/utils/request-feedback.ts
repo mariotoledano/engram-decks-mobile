@@ -1,5 +1,5 @@
-import { API_BASE_URL } from '@/constants/api';
 import { ApiError, ConnectionError } from '@/services/api-client';
+import { getApiBaseUrl } from '@/services/server-url';
 
 export const CONNECTION_MESSAGE =
   'No se pudo conectar con el servidor. Comprueba que la API está en marcha y que la URL base es alcanzable.';
@@ -21,6 +21,7 @@ const API_MESSAGES: Record<string, string> = {
   'Name must be at most 120 characters': 'El nombre puede tener como máximo 120 caracteres.',
   'Description must be at most 2000 characters': 'La descripción puede tener como máximo 2000 caracteres.',
   'Tags must contain at most 20 items': 'Puedes asignar como máximo 20 etiquetas.',
+  'Tags must contain at most 30 items': 'Puedes asignar como máximo 30 etiquetas.',
   'Tag must not be blank': 'Una etiqueta no puede estar vacía.',
   'Tag must be at most 40 characters': 'Cada etiqueta puede tener como máximo 40 caracteres.',
   'Tag contains invalid characters':
@@ -111,8 +112,9 @@ function fallbackForStatus(status: number): string {
 
 export function requestErrorMessage(error: unknown): string {
   if (error instanceof ConnectionError) {
-    if (__DEV__) {
-      return `${CONNECTION_MESSAGE} (${API_BASE_URL})`;
+    const baseUrl = getApiBaseUrl();
+    if (baseUrl) {
+      return `${CONNECTION_MESSAGE} (${baseUrl})`;
     }
     return CONNECTION_MESSAGE;
   }
