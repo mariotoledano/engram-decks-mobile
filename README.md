@@ -1,20 +1,22 @@
+**English** | [Español](README.es.md)
+
 # Engram Decks Mobile
 
-App de mazos y tarjetas. React Native, Expo SDK 58 y TypeScript.
+Flashcard deck app. React Native, Expo SDK 58, and TypeScript.
 
-Al abrirla, los datos están en el teléfono. El backend es opcional.
+On open, the data is on the phone. The backend is optional.
 
-## Modo local
+## Local mode
 
-Es el modo por defecto. La primera vez, si el teléfono no tiene biblioteca, se crea una llamada Starter con dos mazos (Saludos y Repaso) y seis tarjetas. Se puede estudiar, crear y borrar sin servidor.
+This is the default. The first time, if the phone has no library, the app creates one called Starter with two decks (Saludos and Repaso) and six cards. You can study, create, and delete without a server.
 
-En Configuración, pestaña Local, cada biblioteca es un archivo JSON. Crear, Importar y Exportar trabajan sobre esa copia. Lo que hagas en local no cambia el servidor, y al revés.
+In Settings, on the Local tab, each library is a JSON file. Create, Import, and Export work on that copy. Changes you make locally do not change the server, and the reverse is also true.
 
-Estudiar un mazo no actualiza la fecha de último estudio. Inicio no reordena Recientes después de una sesión.
+Studying a deck does not update the last-studied date. Home does not reorder Recents after a session.
 
-## APK para instalar a mano
+## APK for a manual install
 
-El perfil `preview` genera un APK, no un paquete de Play Store.
+The `preview` profile produces an APK, not a Play Store package.
 
 ```bat
 npm install -g eas-cli
@@ -22,55 +24,55 @@ eas login
 eas build -p android --profile preview
 ```
 
-La primera vez, EAS pide crear un proyecto de Expo y guarda la firma de Android en la cuenta de Expo. Ese paso escribe `extra.eas.projectId` en `app.json`. No pongas la IP de tu casa en `eas.json` ni en variables del build: quedaría dentro de todas las copias del APK. Cada amigo escribe la dirección en la app.
+The first time, EAS asks you to create an Expo project and stores the Android signing key on the Expo account. That step writes `extra.eas.projectId` into `app.json`. Do not put your home IP in `eas.json` or in build variables: it would end up inside every copy of the APK. Each friend types the address in the app.
 
-Cuando termine, descarga el APK, cópialo al teléfono y ábrelo. Android pedirá permiso para instalar aplicaciones de ese origen. Play Protect puede avisar porque no viene de la tienda.
+When the build finishes, download the APK, copy it to the phone, and open it. Android will ask for permission to install apps from that source. Play Protect may warn because the file does not come from the store.
 
-## Conectar con un backend propio
+## Connect to your own backend
 
-Hace falta el API en el puerto 8080 (Java 21 y MongoDB; ver el README del backend). El teléfono y el ordenador tienen que estar en la misma Wi-Fi, y el firewall de Windows tiene que dejar pasar el 8080.
+The API has to be running on port 8080 (Java 21 and MongoDB; see the backend README). The phone and the computer have to be on the same Wi-Fi, and the Windows firewall has to allow port 8080.
 
-Al arrancar, la API escribe líneas `http://192.168.x.x:8080`. En la app: Configuración, pestaña Servidor, esa dirección, Conectar. Vale `192.168.1.20` o la URL completa. Si omites el puerto, se usa el 8080. La app rechaza `localhost`: en el teléfono esa palabra es el propio teléfono. `10.0.2.2` solo llega al ordenador desde el emulador de Android.
+On startup, the API prints lines like `http://192.168.x.x:8080`. In the app: Settings, Server tab, that address, Connect. `192.168.1.20` or the full URL both work. If you omit the port, the app uses 8080. The app rejects `localhost`: on the phone that word is the phone itself. `10.0.2.2` reaches the computer only from the Android emulator.
 
-Conectar no copia los mazos. Descargar biblioteca guarda un JSON (hoja de compartir de Android). Para usarlo en el teléfono hay que volver a Local e Importar ese archivo.
+Connect does not copy the decks. Download library saves a JSON file (the Android share sheet). To use it on the phone, go back to Local and Import that file.
 
-Si el ordenador está apagado, la app sigue en modo servidor y las pantallas muestran error de conexión hasta que elijas la pestaña Local. Los mazos locales siguen en la otra copia.
+If the computer is off, the app stays in server mode and the screens show a connection error until you choose the Local tab. The local decks remain in the other copy.
 
-La app llama al servidor por HTTP sin cifrado. No reenvíes el puerto 8080 en el router.
+The app calls the server over plain HTTP. Do not forward port 8080 on the router.
 
-## Desarrollo en este ordenador
+## Development on this computer
 
-Hace falta Node.js LTS.
+Node.js LTS is required.
 
 ```bat
 npm install
 npx expo start
 ```
 
-Expo Go, en la misma Wi-Fi, usa el host de Metro en el puerto 8080. El túnel de Expo (`--tunnel`) sirve para abrir el proyecto en Expo Go; la app no manda la API por ese túnel. Para fijar la API durante el desarrollo, `.env.local` puede definir `EXPO_PUBLIC_API_BASE_URL` (emulador Android: `http://10.0.2.2:8080`). Ese archivo no se versiona. No definas esa variable en el perfil `preview` de EAS.
+Expo Go, on the same Wi-Fi, uses the Metro host on port 8080. The Expo tunnel (`--tunnel`) is for opening the project in Expo Go; the app does not send API traffic through that tunnel. To pin the API during development, `.env.local` can set `EXPO_PUBLIC_API_BASE_URL` (Android emulator: `http://10.0.2.2:8080`). That file is not committed. Do not set that variable on the EAS `preview` profile.
 
-`npx tsc --noEmit` hoy señala dos errores de tipos en `ThemedView` y en el campo de búsqueda. Metro y el APK no pasan por esa comprobación. `npm run lint` aplica las reglas de Expo y reporta avisos ya presentes en las pantallas; tampoco impide el build.
+`npx tsc --noEmit` currently reports two type errors, in `ThemedView` and in the search field. Metro and the APK do not run that check. `npm run lint` applies the Expo rules and reports warnings already present in the screens; it does not block the build either.
 
-## Estructura
+## Structure
 
 ```text
 engram-decks-mobile/
 ├── src/
-│   ├── app/                     # Rutas de Expo Router
-│   ├── components/              # UI reutilizable
+│   ├── app/                     # Expo Router routes
+│   ├── components/              # Reusable UI
 │   ├── services/
-│   │   ├── local/               # SQLite y archivos de biblioteca
-│   │   ├── remote/              # Llamadas a /api/v1
-│   │   ├── data-mode.ts         # Local o servidor
-│   │   ├── server-url.ts        # Dirección guardada en el teléfono
-│   │   └── library-download.ts  # GET /api/v1/library y compartir el archivo
+│   │   ├── local/               # SQLite and library files
+│   │   ├── remote/              # Calls to /api/v1
+│   │   ├── data-mode.ts         # Local or server
+│   │   ├── server-url.ts        # Address stored on the phone
+│   │   └── library-download.ts  # GET /api/v1/library and share the file
 │   ├── utils/
-│   ├── types/                   # Tipos alineados con los DTO
-│   └── constants/               # URL de desarrollo y tema
+│   ├── types/                   # Types aligned with the DTOs
+│   └── constants/               # Development URL and theme
 ├── assets/
 ├── app.json
-├── eas.json                     # perfil preview: APK interno
+├── eas.json                     # preview profile: internal APK
 └── package.json
 ```
 
-Las pantallas llaman a `src/services/`. No hacen `fetch` directo, salvo la prueba de salud al conectar y la descarga de la biblioteca.
+Screens call `src/services/`. They do not call `fetch` directly, except the health check when connecting and the library download.

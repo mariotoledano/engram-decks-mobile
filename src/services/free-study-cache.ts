@@ -1,77 +1,41 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { getDataMode } from '@/services/data-mode';
+import { getDataMode, type DataMode } from '@/services/data-mode';
 import type { Flashcard } from '@/types/api';
 
 const LEGACY_STORAGE_KEY = 'engram.free-study-deck';
+const PERSISTED_KEYS = [
+  LEGACY_STORAGE_KEY,
+  `${LEGACY_STORAGE_KEY}.local`,
+  `${LEGACY_STORAGE_KEY}.remote`,
+] as const;
 
-function storageKey(): string {
-  return `${LEGACY_STORAGE_KEY}.${getDataMode()}`;
+const decks = new Map<DataMode, Flashcard[]>();
+let discardedPersisted: Promise<void> | null = null;
+
+/** Drops decks written by older versions. A free study lives only until the app process ends. */
+export function discardPersistedFreeStudyDecks(): Promise<void> {
+  if (discardedPersisted == null) {
+    discardedPersisted = Promise.all(PERSISTED_KEYS.map((key) => AsyncStorage.removeItem(key))).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+  return discardedPersisted;
 }
 
 export async function loadFreeStudyDeck(): Promise<Flashcard[] | null> {
-  try {
-    const key = storageKey();
-    let raw = await AsyncStorage.getItem(key);
-    if (raw == null && getDataMode() === 'remote') {
-      raw = await adoptLegacyDeck(key);
-    }
-    if (!raw) {
-      return null;
-    }
-    return parseDeck(raw);
-  } catch {
-    return null;
-  }
+  await discardPersistedFreeStudyDecks();
+  const cards = decks.get(getDataMode());
+  return cards && cards.length > 0 ? cards.slice() : null;
 }
 
-export function saveFreeStudyDeck(cards: Flashcard[]): Promise<void> {
-  return AsyncStorage.setItem(storageKey(), JSON.stringify(cards));
+export async function saveFreeStudyDeck(cards: Flashcard[]): Promise<void> {
+  await discardPersistedFreeStudyDecks();
+  decks.set(getDataMode(), cards.slice());
 }
 
-export function clearFreeStudyDeck(): Promise<void> {
-  return AsyncStorage.removeItem(storageKey());
-}
-
-async function adoptLegacyDeck(key: string): Promise<string | null> {
-  const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
-  if (legacy == null) {
-    return null;
-  }
-  await AsyncStorage.setItem(key, legacy);
-  await AsyncStorage.removeItem(LEGACY_STORAGE_KEY);
-  return legacy;
-}
-
-function parseDeck(raw: string): Flashcard[] | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw) as unknown;
-  } catch {
-    return null;
-  }
-
-  if (!Array.isArray(parsed)) {
-    return null;
-  }
-
-  const cards = parsed.filter(isFlashcard);
-  return cards.length > 0 ? cards : null;
-}
-
-function isFlashcard(value: unknown): value is Flashcard {
-  if (!value || typeof value !== 'object') {
-    return false;
-  }
-
-  const card = value as Flashcard;
-  return (
-    typeof card.id === 'string' &&
-    card.id.length > 0 &&
-    typeof card.front === 'string' &&
-    typeof card.back === 'string' &&
-    Array.isArray(card.deckIds) &&
-    card.deckIds.every((id) => typeof id === 'string') &&
-    (card.tags === undefined || (Array.isArray(card.tags) && card.tags.every((tag) => typeof tag === 'string')))
-  );
+export async function clearFreeStudyDeck(): Promise<void> {
+  await discardPersistedFreeStudyDecks();
+  decks.delete(getDataMode());
 }

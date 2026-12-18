@@ -1,7 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DeckIcon } from '@/components/icons';
 import { StudyCard } from '@/components/study-card';
@@ -21,7 +20,6 @@ interface StudySessionProps {
 
 export function StudySession({ cards, deckName, emptyMessage }: StudySessionProps) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const countRef = useRef(cards.length);
   const sourceRef = useRef(cards);
   const [round, setRound] = useState(0);
@@ -72,7 +70,7 @@ export function StudySession({ cards, deckName, emptyMessage }: StudySessionProp
   return (
     <ThemedView style={styles.screen}>
       {finished ? (
-        <View style={[styles.stage, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
+        <View style={styles.stage}>
           <StudyFinishedCard deckName={deckName} onRepeat={repeat} onBack={leave} onPrevious={goPrevious} />
         </View>
       ) : card ? (
@@ -90,7 +88,7 @@ export function StudySession({ cards, deckName, emptyMessage }: StudySessionProp
           <View
             accessible
             accessibilityLabel={`Tarjeta ${index + 1} de ${total}`}
-            style={[styles.countRow, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
+            style={styles.countRow}>
             <ThemedText type="small" themeColor="textSecondary">
               {index + 1}/{total}
             </ThemedText>
@@ -137,6 +135,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: Spacing.one,
     paddingHorizontal: Spacing.three,
+    paddingBottom: Spacing.three,
   },
   empty: {
     flex: 1,

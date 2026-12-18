@@ -10,7 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { listFlashcards } from '@/services/flashcards';
 import type { Flashcard } from '@/types/api';
-import { searchFlashcards } from '@/utils/flashcards';
+import { compareFlashcardsByRecent, searchFlashcards } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 interface ExistingCardPickerProps {
@@ -53,7 +53,7 @@ export function ExistingCardPicker({ visible, excludedIds, onClose, onAdd }: Exi
     listFlashcards()
       .then((cards) => {
         if (!cancelled) {
-          setCatalog(cards);
+          setCatalog([...cards].sort(compareFlashcardsByRecent));
         }
       })
       .catch((reason: unknown) => {

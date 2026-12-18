@@ -1,28 +1,23 @@
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackLink } from '@/components/back-link';
-import { AddChipButton, ChipPicker } from '@/components/chip-picker';
-import { FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
+import { AddChipButton } from '@/components/chip-picker';
+import { FilterChipButton } from '@/components/filter-chip-box';
 import { DeckIcon, TagIcon } from '@/components/icons';
 import { PrimaryButton } from '@/components/primary-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useCatalogPickerResult } from '@/hooks/use-catalog-picker';
 import { useTheme } from '@/hooks/use-theme';
-import { getDeck, listDecks } from '@/services/decks';
+import { getDeck } from '@/services/decks';
 import { createFlashcard, moveFlashcard } from '@/services/flashcards';
-import { listTags } from '@/services/tags';
-import type { Deck } from '@/types/api';
-import { filterDecksByNameAndDescription } from '@/utils/decks';
-import { filterTagNames, tagKey } from '@/utils/flashcards';
+import { MAX_TAGS } from '@/utils/assign-tags';
+import type { PickedDeck } from '@/utils/catalog-picker';
+import { tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
-
-const MAX_TAGS = 20;
-
-type Picker = 'tags' | 'decks';
 
 function routeParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) {
@@ -33,80 +28,28 @@ function routeParam(value: string | string[] | undefined): string {
 
 export function CardCreateScreen() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const params = useLocalSearchParams<{ deckId?: string; deckName?: string }>();
   const lockedDeckId = routeParam(params.deckId);
   const lockedDeckName = routeParam(params.deckName);
   const decksLocked = lockedDeckId.length > 0;
-  const [tags, setTags] = useState<string[] | null>(null);
-  const [decks, setDecks] = useState<Deck[] | null>(null);
   const [lockedDeckLabel, setLockedDeckLabel] = useState(lockedDeckName);
-  const [rowTags, setRowTags] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [rowDeckIds, setRowDeckIds] = useState<string[]>(() => (decksLocked ? [lockedDeckId] : []));
-  const [selectedDeckIds, setSelectedDeckIds] = useState<string[]>(() => (decksLocked ? [lockedDeckId] : []));
-  const [tagQuery, setTagQuery] = useState('');
-  const [deckQuery, setDeckQuery] = useState('');
-  const [picker, setPicker] = useState<Picker | null>(null);
-  const [tagNotice, setTagNotice] = useState<string | null>(null);
+  const [selectedDecks, setSelectedDecks] = useState<PickedDeck[]>([]);
   const [front, setFront] = useState('');
   const [back, setBack] = useState('');
   const [saving, setSaving] = useState(false);
-  const [tagsError, setTagsError] = useState<string | null>(null);
   const [decksError, setDecksError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const matchingTags = useMemo(() => filterTagNames(tags ?? [], tagQuery), [tags, tagQuery]);
-  const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
-  const visibleTags = useMemo(() => {
-    const rest = matchingTags.filter((tag) => !selectedTagKeys.has(tagKey(tag)));
-    return [...selectedTags, ...rest];
-  }, [matchingTags, selectedTagKeys, selectedTags]);
-  const matchingDecks = useMemo(
-    () => filterDecksByNameAndDescription(decks ?? [], deckQuery),
-    [decks, deckQuery],
-  );
-  const selectedDeckIdSet = useMemo(() => new Set(selectedDeckIds), [selectedDeckIds]);
-  const visibleDecks = useMemo(() => {
-    const selected = selectedDeckIds.flatMap((id) => {
-      const deck = decks?.find((item) => item.id === id);
-      return deck ? [deck] : [];
-    });
-    const rest = matchingDecks.filter((deck) => !selectedDeckIdSet.has(deck.id));
-    return [...selected, ...rest];
-  }, [decks, matchingDecks, selectedDeckIdSet, selectedDeckIds]);
-  const tagEmptyLabel =
-    tags === null ? 'Cargando etiquetas…' : tags.length === 0 ? 'No hay etiquetas' : 'Nada coincide con la búsqueda';
-  const deckEmptyLabel =
-    decks === null ? 'Cargando mazos…' : decks.length === 0 ? 'No hay mazos' : 'Nada coincide con la búsqueda';
-  const tagChips = useMemo<FilterChip[]>(
-    () =>
-      visibleTags.map((tag) => ({
-        key: tagKey(tag),
-        label: tag,
-        selected: selectedTagKeys.has(tagKey(tag)),
-        accessibilityLabel: `Etiqueta ${tag}`,
-      })),
-    [selectedTagKeys, visibleTags],
-  );
-  const deckChips = useMemo<FilterChip[]>(
-    () =>
-      visibleDecks.map((deck) => ({
-        key: deck.id,
-        label: deck.name,
-        selected: selectedDeckIdSet.has(deck.id),
-        accessibilityLabel: `Mazo ${deck.name}`,
-      })),
-    [selectedDeckIdSet, visibleDecks],
-  );
-  const rowDecks = useMemo(
-    () =>
-      rowDeckIds.flatMap((id) => {
-        const deck = decks?.find((item) => item.id === id);
-        return deck ? [{ id, name: deck.name }] : [];
-      }),
-    [decks, rowDeckIds],
-  );
+  const { openTags, openDecks } = useCatalogPickerResult((pending) => {
+    if (pending.kind === 'tags') {
+      setSelectedTags(pending.tags);
+      return;
+    }
+    if (!decksLocked) {
+      setSelectedDecks(pending.decks);
+    }
+  });
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -116,95 +59,48 @@ export function CardCreateScreen() {
     });
   }, [navigation]);
 
-  const loadCatalogs = useCallback(async () => {
-    const [tagsResult, decksResult] = await Promise.allSettled([
-      listTags(),
-      decksLocked ? Promise.resolve([] as Deck[]) : listDecks(),
-    ]);
-    if (tagsResult.status === 'fulfilled') {
-      setTags(tagsResult.value);
-      setTagsError(null);
-    } else {
-      setTagsError(requestErrorMessage(tagsResult.reason));
-    }
-    if (!decksLocked) {
-      if (decksResult.status === 'fulfilled') {
-        setDecks(decksResult.value);
-        setDecksError(null);
-      } else {
-        setDecksError(requestErrorMessage(decksResult.reason));
-      }
+  useEffect(() => {
+    if (!decksLocked || lockedDeckName.length > 0) {
       return;
     }
-    if (lockedDeckName.length > 0) {
-      setLockedDeckLabel(lockedDeckName);
-      return;
-    }
-    try {
-      const deck = await getDeck(lockedDeckId);
-      setLockedDeckLabel(deck.name);
-    } catch (requestError) {
-      setDecksError(requestErrorMessage(requestError));
-    }
+
+    let active = true;
+    void getDeck(lockedDeckId).then(
+      (deck) => {
+        if (active) {
+          setLockedDeckLabel(deck.name);
+          setDecksError(null);
+        }
+      },
+      (requestError: unknown) => {
+        if (active) {
+          setDecksError(requestErrorMessage(requestError));
+        }
+      },
+    );
+    return () => {
+      active = false;
+    };
   }, [decksLocked, lockedDeckId, lockedDeckName]);
 
-  useEffect(() => {
-    void loadCatalogs();
-  }, [loadCatalogs]);
-
-  const openPicker = useCallback(
-    (next: Picker) => {
-      if (next === 'decks' && decksLocked) {
-        return;
-      }
-      if (next === 'tags') {
-        setTagQuery('');
-        setTagNotice(null);
-      } else {
-        setDeckQuery('');
-      }
-      setPicker(next);
-    },
-    [decksLocked],
-  );
-
-  const toggleTag = useCallback(
+  const removeTag = useCallback(
     (key: string) => {
       if (saving) {
         return;
       }
-      const tag = rowTags.find((item) => tagKey(item) === key) ?? visibleTags.find((item) => tagKey(item) === key);
-      if (!tag) {
-        return;
-      }
-      const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!alreadySelected && selectedTags.length >= MAX_TAGS) {
-        setTagNotice('Puedes asignar como máximo 20 etiquetas.');
-        return;
-      }
-      setTagNotice(null);
-      setRowTags((current) => (current.some((item) => tagKey(item) === key) ? current : [...current, tag]));
-      setSelectedTags((current) =>
-        alreadySelected ? current.filter((item) => tagKey(item) !== key) : [...current, tag],
-      );
+      setSelectedTags((current) => current.filter((tag) => tagKey(tag) !== key));
     },
-    [rowTags, saving, selectedTags, visibleTags],
+    [saving],
   );
 
-  const toggleDeck = useCallback(
+  const removeDeck = useCallback(
     (id: string) => {
       if (saving || decksLocked) {
         return;
       }
-      const known = rowDeckIds.includes(id) || visibleDecks.some((deck) => deck.id === id);
-      if (!known) {
-        return;
-      }
-      const alreadySelected = selectedDeckIds.includes(id);
-      setRowDeckIds((current) => (current.includes(id) ? current : [...current, id]));
-      setSelectedDeckIds((current) => (alreadySelected ? current.filter((item) => item !== id) : [...current, id]));
+      setSelectedDecks((current) => current.filter((deck) => deck.id !== id));
     },
-    [decksLocked, rowDeckIds, saving, selectedDeckIds, visibleDecks],
+    [decksLocked, saving],
   );
 
   const save = useCallback(async () => {
@@ -221,7 +117,7 @@ export function CardCreateScreen() {
       const created = await createFlashcard({
         front: nextFront,
         back: nextBack,
-        deckIds: decksLocked ? [lockedDeckId] : selectedDeckIds,
+        deckIds: decksLocked ? [lockedDeckId] : selectedDecks.map((deck) => deck.id),
         tags: selectedTags,
       });
       if (decksLocked) {
@@ -238,14 +134,11 @@ export function CardCreateScreen() {
     } finally {
       setSaving(false);
     }
-  }, [back, decksLocked, front, lockedDeckId, selectedDeckIds, selectedTags]);
+  }, [back, decksLocked, front, lockedDeckId, selectedDecks, selectedTags]);
 
   return (
     <ThemedView style={styles.screen}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}
-        keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.section}>
           <ThemedText type="heading">Anverso</ThemedText>
           <TextInput
@@ -273,20 +166,24 @@ export function CardCreateScreen() {
         <View style={styles.section}>
           <ThemedText type="heading">Etiquetas</ThemedText>
           <View style={styles.chips}>
-            {rowTags.map((tag) => (
+            {selectedTags.map((tag) => (
               <FilterChipButton
                 key={tagKey(tag)}
                 chip={{
                   key: tagKey(tag),
                   label: tag,
-                  selected: selectedTagKeys.has(tagKey(tag)),
+                  selected: true,
                   accessibilityLabel: `Etiqueta ${tag}`,
                 }}
                 Icon={TagIcon}
-                onPress={toggleTag}
+                onPress={removeTag}
               />
             ))}
-            <AddChipButton label="Añadir etiquetas" disabled={saving} onPress={() => openPicker('tags')} />
+            <AddChipButton
+              label="Añadir etiquetas"
+              disabled={saving}
+              onPress={() => openTags(selectedTags, MAX_TAGS)}
+            />
           </View>
         </View>
         <View style={styles.section}>
@@ -302,25 +199,25 @@ export function CardCreateScreen() {
                 }}
                 Icon={DeckIcon}
                 interactive={false}
-                onPress={toggleDeck}
+                onPress={removeDeck}
               />
             ) : (
-              rowDecks.map((deck) => (
+              selectedDecks.map((deck) => (
                 <FilterChipButton
                   key={deck.id}
                   chip={{
                     key: deck.id,
                     label: deck.name,
-                    selected: selectedDeckIdSet.has(deck.id),
+                    selected: true,
                     accessibilityLabel: `Mazo ${deck.name}`,
                   }}
                   Icon={DeckIcon}
-                  onPress={toggleDeck}
+                  onPress={removeDeck}
                 />
               ))
             )}
             {decksLocked ? null : (
-              <AddChipButton label="Añadir mazos" disabled={saving} onPress={() => openPicker('decks')} />
+              <AddChipButton label="Añadir mazos" disabled={saving} onPress={() => openDecks(selectedDecks)} />
             )}
           </View>
           {decksLocked && decksError ? <ThemedText themeColor="danger">{decksError}</ThemedText> : null}
@@ -333,41 +230,6 @@ export function CardCreateScreen() {
         <PrimaryButton label="Guardar" loading={saving} onPress={() => void save()} />
         <PrimaryButton label="Volver sin guardar" variant="secondary" disabled={saving} onPress={() => router.back()} />
       </ScrollView>
-      <ChipPicker
-        visible={picker === 'tags'}
-        closeLabel="Cerrar etiquetas"
-        onClose={() => setPicker(null)}
-        query={tagQuery}
-        onQueryChange={setTagQuery}
-        placeholder="Buscar etiquetas"
-        searchLabel="Buscar etiquetas"
-        clearLabel="Borrar búsqueda de etiquetas"
-        chips={tagChips}
-        Icon={TagIcon}
-        emptyLabel={tagEmptyLabel}
-        error={tags === null ? tagsError : null}
-        onPress={toggleTag}
-        onRetry={() => void loadCatalogs()}
-        notice={tagNotice}
-      />
-      {decksLocked ? null : (
-        <ChipPicker
-          visible={picker === 'decks'}
-          closeLabel="Cerrar mazos"
-          onClose={() => setPicker(null)}
-          query={deckQuery}
-          onQueryChange={setDeckQuery}
-          placeholder="Buscar mazos"
-          searchLabel="Buscar mazos"
-          clearLabel="Borrar búsqueda de mazos"
-          chips={deckChips}
-          Icon={DeckIcon}
-          emptyLabel={deckEmptyLabel}
-          error={decks === null ? decksError : null}
-          onPress={toggleDeck}
-          onRetry={() => void loadCatalogs()}
-        />
-      )}
     </ThemedView>
   );
 }
@@ -386,6 +248,7 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
   },
   section: {
     gap: Spacing.two,

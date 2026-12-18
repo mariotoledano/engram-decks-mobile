@@ -1,6 +1,13 @@
 import { router, useFocusEffect, useNavigation, type Href } from 'expo-router';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet } from 'react-native';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 
 import { DeckCard } from '@/components/deck-card';
 import { ErrorView } from '@/components/error-view';
@@ -9,6 +16,7 @@ import { GearIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
 import { ActionDialog } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
+import { SCROLL_TOP_OFFSET, ScrollToTopButton } from '@/components/scroll-to-top-button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -20,18 +28,23 @@ import type { Deck } from '@/types/api';
 import { compareDecksByRecentStudy, studyDeckHref } from '@/utils/decks';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
+const RECENT_DECK_LIMIT = 10;
+
 export default function HomeScreen() {
   const theme = useTheme();
   const navigation = useNavigation();
   const decksRef = useRef<Deck[] | null>(null);
+  const listRef = useRef<FlatList<Deck>>(null);
   const seenMode = useRef(getDataMode());
   const requestId = useRef(0);
   const [decks, setDecks] = useState<Deck[] | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumePrompt, setResumePrompt] = useState(false);
   const [resumeError, setResumeError] = useState<string | null>(null);
+  const recentDecks = useMemo(() => (decks ?? []).slice(0, RECENT_DECK_LIMIT), [decks]);
 
   const loadDecks = useCallback(async (mode: 'initial' | 'refresh') => {
     const request = ++requestId.current;
@@ -106,6 +119,15 @@ export default function HomeScreen() {
     router.push('/study/free');
   }, []);
 
+  const onListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const visible = event.nativeEvent.contentOffset.y > SCROLL_TOP_OFFSET;
+    setShowScrollTop((current) => (current === visible ? current : visible));
+  }, []);
+
+  const scrollToTop = useCallback(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, []);
+
   const startFreshFreeStudy = useCallback(() => {
     void clearFreeStudyDeck()
       .then(() => {
@@ -124,44 +146,50 @@ export default function HomeScreen() {
       ) : error && decks === null ? (
         <ErrorView message={error} onRetry={() => void loadDecks('initial')} />
       ) : (
-        <FlatList
-          data={decks ?? []}
-          keyExtractor={(item) => item.id}
-          directionalLockEnabled
-          removeClippedSubviews={false}
-          contentContainerStyle={styles.list}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void loadDecks('refresh')}
-              tintColor={theme.text}
-              colors={[theme.text]}
-            />
-          }
-          ListHeaderComponent={
-            <ThemedView style={styles.header}>
-              <PrimaryButton label="Mazos" onPress={() => router.push('/decks')} />
-              <PrimaryButton label="Tarjetas" onPress={() => router.push('/cards' as Href)} />
-              <PrimaryButton label="Estudio libre" onPress={openFreeStudy} />
-              <ThemedText type="heading">Recientes</ThemedText>
-              {error ? (
-                <ThemedView type="backgroundElement" style={styles.banner}>
-                  <ThemedText>{error}</ThemedText>
-                  <Pressable accessibilityRole="button" onPress={() => void loadDecks('refresh')}>
-                    <ThemedText type="linkPrimary">Reintentar</ThemedText>
-                  </Pressable>
-                </ThemedView>
-              ) : null}
-            </ThemedView>
-          }
-          ListEmptyComponent={
-            <ThemedView style={styles.empty}>
-              <ThemedText themeColor="textSecondary">No hay mazos creados</ThemedText>
-              <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
-            </ThemedView>
-          }
-          renderItem={({ item }) => <DeckCard deck={item} href={studyDeckHref(item)} />}
-        />
+        <>
+          <FlatList
+            ref={listRef}
+            data={recentDecks}
+            keyExtractor={(item) => item.id}
+            directionalLockEnabled
+            removeClippedSubviews={false}
+            contentContainerStyle={styles.list}
+            scrollEventThrottle={16}
+            onScroll={onListScroll}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void loadDecks('refresh')}
+                tintColor={theme.text}
+                colors={[theme.text]}
+              />
+            }
+            ListHeaderComponent={
+              <ThemedView style={styles.header}>
+                <PrimaryButton label="Mazos" onPress={() => router.push('/decks')} />
+                <PrimaryButton label="Tarjetas" onPress={() => router.push('/cards' as Href)} />
+                <PrimaryButton label="Estudio libre" onPress={openFreeStudy} />
+                <ThemedText type="heading">Recientes</ThemedText>
+                {error ? (
+                  <ThemedView type="backgroundElement" style={styles.banner}>
+                    <ThemedText>{error}</ThemedText>
+                    <Pressable accessibilityRole="button" onPress={() => void loadDecks('refresh')}>
+                      <ThemedText type="linkPrimary">Reintentar</ThemedText>
+                    </Pressable>
+                  </ThemedView>
+                ) : null}
+              </ThemedView>
+            }
+            ListEmptyComponent={
+              <ThemedView style={styles.empty}>
+                <ThemedText themeColor="textSecondary">No hay mazos creados</ThemedText>
+                <PrimaryButton label="Crear mazo" onPress={() => router.push('/decks/new')} />
+              </ThemedView>
+            }
+            renderItem={({ item }) => <DeckCard deck={item} href={studyDeckHref(item)} />}
+          />
+          {showScrollTop ? <ScrollToTopButton onPress={scrollToTop} /> : null}
+        </>
       )}
       <ActionDialog
         visible={resumePrompt}

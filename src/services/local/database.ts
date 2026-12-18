@@ -1,5 +1,7 @@
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 
+import { bumpLibraryGeneration } from '@/services/library-generation';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS decks (
   id TEXT PRIMARY KEY NOT NULL,
@@ -79,8 +81,11 @@ export function withTransaction<T>(task: (db: SQLiteDatabase) => Promise<T>): Pr
       result = await task(db);
     });
     const after = await totalChanges(db);
-    if (after !== before && afterLocalWrite != null) {
-      await afterLocalWrite(db);
+    if (after !== before) {
+      bumpLibraryGeneration();
+      if (afterLocalWrite != null) {
+        await afterLocalWrite(db);
+      }
     }
     return result;
   });

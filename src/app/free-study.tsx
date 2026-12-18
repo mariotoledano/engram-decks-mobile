@@ -1,7 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CardCountSlider } from '@/components/card-count-slider';
 import { ErrorView } from '@/components/error-view';
@@ -29,7 +28,6 @@ import { requestErrorMessage } from '@/utils/request-feedback';
 
 export default function FreeStudyScreen() {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const loadedRef = useRef(false);
   const [tags, setTags] = useState<string[] | null>(null);
   const [decks, setDecks] = useState<Deck[] | null>(null);
@@ -184,7 +182,7 @@ export default function FreeStudyScreen() {
               </ScrollView>
             </ThemedView>
           </View>
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
+          <View style={styles.footer}>
             {notice ? (
               <ThemedText themeColor="danger" style={styles.notice}>
                 {notice}
@@ -276,6 +274,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
   },
   notice: {
     textAlign: 'center',

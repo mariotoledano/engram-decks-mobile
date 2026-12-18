@@ -15,7 +15,7 @@ import { DeckModeSwitch, type DeckMode } from '@/components/deck-mode-switch';
 import { ErrorView } from '@/components/error-view';
 import { IconButton } from '@/components/icon-button';
 import { PlusIcon } from '@/components/icons';
-import { ConfirmDeleteDialog, ListActionBar } from '@/components/list-action-bar';
+import { ConfirmDeleteDialog, LIST_ACTION_BAR_INSET, ListActionBar } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
 import { TagAssignScreen } from '@/components/tag-assign-screen';
 import { LoadingView } from '@/components/loading-view';
@@ -357,15 +357,6 @@ export default function DecksScreen() {
               accessibilityLabel="Buscar mazos"
               clearLabel="Borrar búsqueda"
             />
-            {mode === 'list' ? (
-              <ListActionBar
-                enabled={hasSelection}
-                deleteLabel="Borrar mazos"
-                onDelete={openDelete}
-                onAddTags={() => openTags('add')}
-                onRemoveTags={() => openTags('remove')}
-              />
-            ) : null}
           </ThemedView>
           <FlatList
             ref={listRef}
@@ -376,7 +367,7 @@ export default function DecksScreen() {
             keyboardShouldPersistTaps="handled"
             directionalLockEnabled
             removeClippedSubviews={false}
-            contentContainerStyle={styles.list}
+            contentContainerStyle={[styles.list, mode === 'list' ? styles.listWithActions : null]}
             scrollEventThrottle={16}
             onScroll={onListScroll}
             onScrollBeginDrag={releaseCameraLock}
@@ -423,7 +414,21 @@ export default function DecksScreen() {
               </View>
             )}
           />
-          {showScrollTop ? <ScrollToTopButton onPress={scrollToTop} /> : null}
+          {showScrollTop ? (
+            <ScrollToTopButton
+              onPress={scrollToTop}
+              bottom={mode === 'list' ? LIST_ACTION_BAR_INSET + Spacing.two : undefined}
+            />
+          ) : null}
+          {mode === 'list' ? (
+            <ListActionBar
+              enabled={hasSelection}
+              deleteLabel="Borrar mazos"
+              onDelete={openDelete}
+              onAddTags={() => openTags('add')}
+              onRemoveTags={() => openTags('remove')}
+            />
+          ) : null}
           <ConfirmDeleteDialog
             visible={deleteOpen && mode === 'list'}
             title={deleteCopy.title}
@@ -483,6 +488,9 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
     gap: Spacing.three,
     flexGrow: 1,
+  },
+  listWithActions: {
+    paddingBottom: Spacing.three + LIST_ACTION_BAR_INSET,
   },
   header: {
     gap: Spacing.three,

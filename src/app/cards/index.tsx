@@ -12,13 +12,13 @@ import {
 } from 'react-native';
 
 import { CardModeSwitch, type CardMode } from '@/components/card-mode-switch';
-import { AddChipButton, ChipPicker } from '@/components/chip-picker';
+import { AddChipButton } from '@/components/chip-picker';
 import { ErrorView } from '@/components/error-view';
 import { FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
 import { FlashcardRow } from '@/components/flashcard-row';
 import { IconButton } from '@/components/icon-button';
 import { DeckIcon, PlusIcon, TagIcon } from '@/components/icons';
-import { ConfirmDeleteDialog, ListActionBar } from '@/components/list-action-bar';
+import { ConfirmDeleteDialog, LIST_ACTION_BAR_INSET, ListActionBar } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
 import { TagAssignScreen } from '@/components/tag-assign-screen';
 import { LoadingView } from '@/components/loading-view';
@@ -29,21 +29,25 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { usePinnedSelectionList } from '@/hooks/use-pinned-selection-list';
 import { useTheme } from '@/hooks/use-theme';
+import { loadLocalCardCatalog } from '@/services/card-library';
+import { getDataMode, type DataMode } from '@/services/data-mode';
 import { listDecks } from '@/services/decks';
 import { deleteFlashcard, listFlashcards, patchFlashcard } from '@/services/flashcards';
-import { listTags } from '@/services/tags';
+import { libraryGeneration } from '@/services/library-generation';
 import type { Deck, Flashcard } from '@/types/api';
 import { saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
-import { filterDecksByName, normalizeSearchText } from '@/utils/decks';
+import { normalizeSearchText } from '@/utils/decks';
 import {
+  compareFlashcardsByRecent,
   filterFlashcardsByDecks,
   filterFlashcardsByTags,
   filterFlashcardsWithoutDecks,
   filterFlashcardsWithoutTags,
-  filterTagNames,
   searchFlashcards,
   tagKey,
+  tagsFromFlashcards,
 } from '@/utils/flashcards';
+import { openCardListFilter, readCommittedCardListFilter } from '@/utils/card-list-filter';
 import { EMPTY_SELECTION, includeSelected } from '@/utils/pinned-selection';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
@@ -78,42 +82,13 @@ function deleteCardCopy(fronts: readonly string[]): { title: string; message: st
   };
 }
 
-function sourceSearchRank(label: string, query: string): number {
-  const tokens = normalizeSearchText(query)
-    .split(' ')
-    .filter((token) => token.length > 0);
-  if (tokens.length === 0) {
-    return 0;
-  }
-
-  const normalized = normalizeSearchText(label);
-  let rank = 0;
-  for (const token of tokens) {
-    const index = normalized.indexOf(token);
-    if (index < 0) {
-      return Number.MAX_SAFE_INTEGER;
-    }
-    const atWordStart = index === 0 || normalized.charAt(index - 1) === ' ';
-    const tokenRank = index === 0 ? 0 : atWordStart ? 1_000 + index : 2_000 + index;
-    if (tokenRank > rank) {
-      rank = tokenRank;
-    }
-  }
-  return rank;
-}
-
-function compareSourceChips(left: FilterChip, right: FilterChip, query: string): number {
-  const bySearch = sourceSearchRank(left.label, query) - sourceSearchRank(right.label, query);
-  if (bySearch !== 0) {
-    return bySearch;
-  }
-  return left.label.localeCompare(right.label, 'es');
-}
-
 export default function CardsScreen() {
   const theme = useTheme();
   const navigation = useNavigation();
   const cardsRef = useRef<Flashcard[] | null>(null);
+  const loadedRef = useRef<{ generation: number; mode: DataMode } | null>(null);
+  const appliedFilterRevision = useRef(0);
+  const requestId = useRef(0);
   const [cards, setCards] = useState<Flashcard[] | null>(null);
   const [tags, setTags] = useState<string[] | null>(null);
   const [decks, setDecks] = useState<Deck[] | null>(null);
@@ -123,8 +98,6 @@ export default function CardsScreen() {
   const [unlinkedOnly, setUnlinkedOnly] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [query, setQuery] = useState('');
-  const [sourceQuery, setSourceQuery] = useState('');
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [mode, setMode] = useState<CardMode>('search');
   const [createButtonKey, setCreateButtonKey] = useState(0);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -137,15 +110,9 @@ export default function CardsScreen() {
   const [tagAction, setTagAction] = useState<'add' | 'remove' | null>(null);
   const [tagSaving, setTagSaving] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
-  const [tagsError, setTagsError] = useState<string | null>(null);
-  const [decksError, setDecksError] = useState<string | null>(null);
   const searching = normalizeSearchText(query).length > 0;
   const filtering =
     searching || selectedTags.length > 0 || selectedDecks.length > 0 || untaggedOnly || unlinkedOnly;
-  const matchingTags = useMemo(() => filterTagNames(tags ?? [], sourceQuery), [tags, sourceQuery]);
-  const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
-  const matchingDecks = useMemo(() => filterDecksByName(decks ?? [], sourceQuery), [decks, sourceQuery]);
-  const selectedDeckIds = useMemo(() => new Set(selectedDecks.map((deck) => deck.id)), [selectedDecks]);
   const visibleCards = useMemo(() => {
     if (cards === null) {
       return [];
@@ -160,14 +127,6 @@ export default function CardsScreen() {
           selectedDecks.map((deck) => deck.id),
         );
   }, [cards, mode, query, selectedDecks, selectedIds, selectedTags, unlinkedOnly, untaggedOnly]);
-  const catalogsEmpty = tags !== null && decks !== null && tags.length === 0 && decks.length === 0;
-  const sourceEmptyLabel =
-    tags === null || decks === null
-      ? 'Cargando…'
-      : catalogsEmpty
-        ? 'No hay etiquetas ni mazos'
-        : 'Nada coincide con la búsqueda';
-  const sourceError = tags === null ? tagsError : decks === null ? decksError : null;
   const selectedCards = useMemo(
     () => (cards === null ? [] : cards.filter((card) => selectedIds.has(card.id))),
     [cards, selectedIds],
@@ -232,44 +191,6 @@ export default function CardsScreen() {
     ],
     [selectedDecks, selectedTags, unlinkedChip, unlinkedOnly, untaggedChip, untaggedOnly],
   );
-  const absenceChips = useMemo<FilterChip[]>(() => [untaggedChip, unlinkedChip], [unlinkedChip, untaggedChip]);
-  const sourceChips = useMemo<FilterChip[]>(() => {
-    const chips: FilterChip[] = [
-      ...selectedTags.map((tag) => ({
-        key: `tag:${tagKey(tag)}`,
-        label: tag,
-        selected: true,
-        accessibilityLabel: `Etiqueta ${tag}`,
-        Icon: TagIcon,
-      })),
-      ...matchingTags
-        .filter((tag) => !selectedTagKeys.has(tagKey(tag)))
-        .map((tag) => ({
-          key: `tag:${tagKey(tag)}`,
-          label: tag,
-          selected: false,
-          accessibilityLabel: `Etiqueta ${tag}`,
-          Icon: TagIcon,
-        })),
-      ...selectedDecks.map((deck) => ({
-        key: `deck:${deck.id}`,
-        label: deck.name,
-        selected: true,
-        accessibilityLabel: `Mazo ${deck.name}`,
-        Icon: DeckIcon,
-      })),
-      ...matchingDecks
-        .filter((deck) => !selectedDeckIds.has(deck.id))
-        .map((deck) => ({
-          key: `deck:${deck.id}`,
-          label: deck.name,
-          selected: false,
-          accessibilityLabel: `Mazo ${deck.name}`,
-          Icon: DeckIcon,
-        })),
-    ];
-    return chips.sort((left, right) => compareSourceChips(left, right, sourceQuery));
-  }, [matchingDecks, matchingTags, selectedDeckIds, selectedDecks, selectedTagKeys, selectedTags, sourceQuery]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -288,50 +209,76 @@ export default function CardsScreen() {
   }, [changeMode, createButtonKey, navigation, mode]);
 
   const loadCards = useCallback(async (loadMode: 'initial' | 'refresh') => {
+    const request = ++requestId.current;
+    const mode = getDataMode();
     if (loadMode === 'initial') {
       setLoading(true);
     } else {
       setRefreshing(true);
     }
 
+    const acceptTags = (nextTags: string[]) => {
+      const available = new Set(nextTags.map(tagKey));
+      setTags(nextTags);
+      setSelectedTags((current) => current.filter((tag) => available.has(tagKey(tag))));
+    };
+
+    const acceptDecks = (nextDecks: Deck[]) => {
+      setDecks(nextDecks);
+      setSelectedDecks((current) =>
+        current.flatMap((deck) => {
+          const fresh = nextDecks.find((item) => item.id === deck.id);
+          return fresh ? [fresh] : [];
+        }),
+      );
+    };
+
+    const stillCurrent = () => request === requestId.current && getDataMode() === mode;
+
     try {
-      const [cardsResult, tagsResult, decksResult] = await Promise.allSettled([
-        listFlashcards(),
-        listTags(),
-        listDecks(),
-      ]);
-      if (cardsResult.status === 'fulfilled') {
-        cardsRef.current = cardsResult.value;
-        setCards(cardsResult.value);
+      if (mode === 'local') {
+        const catalog = await loadLocalCardCatalog();
+        if (!stillCurrent()) {
+          return;
+        }
+        cardsRef.current = catalog.cards;
+        setCards(catalog.cards);
         setError(null);
+        acceptTags(catalog.tags);
+        acceptDecks(catalog.decks);
+        loadedRef.current = { generation: catalog.generation, mode: catalog.mode };
+        return;
+      }
+
+      const generation = libraryGeneration();
+      const [cardsResult, decksResult] = await Promise.allSettled([listFlashcards(), listDecks()]);
+      if (!stillCurrent()) {
+        return;
+      }
+      if (cardsResult.status === 'fulfilled') {
+        const sorted = [...cardsResult.value].sort(compareFlashcardsByRecent);
+        cardsRef.current = sorted;
+        setCards(sorted);
+        setError(null);
+        acceptTags(tagsFromFlashcards(sorted));
       } else {
         setError(requestErrorMessage(cardsResult.reason));
       }
-      if (tagsResult.status === 'fulfilled') {
-        const nextTags = tagsResult.value;
-        const available = new Set(nextTags.map(tagKey));
-        setTags(nextTags);
-        setTagsError(null);
-        setSelectedTags((current) => current.filter((tag) => available.has(tagKey(tag))));
-      } else {
-        setTagsError(requestErrorMessage(tagsResult.reason));
-      }
       if (decksResult.status === 'fulfilled') {
-        const nextDecks = decksResult.value;
-        setDecks(nextDecks);
-        setDecksError(null);
-        setSelectedDecks((current) =>
-          current.flatMap((deck) => {
-            const fresh = nextDecks.find((item) => item.id === deck.id);
-            return fresh ? [fresh] : [];
-          }),
-        );
-      } else {
-        setDecksError(requestErrorMessage(decksResult.reason));
+        acceptDecks(decksResult.value);
+      }
+      if (cardsResult.status === 'fulfilled' && decksResult.status === 'fulfilled') {
+        loadedRef.current = { generation, mode };
+      }
+    } catch (requestError) {
+      if (stillCurrent()) {
+        setError(requestErrorMessage(requestError));
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === requestId.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -339,6 +286,23 @@ export default function CardsScreen() {
     useCallback(() => {
       // Al volver, el botón se monta de nuevo para no quedarse con el aspecto de pulsado.
       setCreateButtonKey((current) => current + 1);
+      const pendingFilter = readCommittedCardListFilter();
+      if (pendingFilter && pendingFilter.revision !== appliedFilterRevision.current) {
+        appliedFilterRevision.current = pendingFilter.revision;
+        setSelectedTags(pendingFilter.filter.tags);
+        setSelectedDecks(pendingFilter.filter.decks);
+        setUntaggedOnly(pendingFilter.filter.untaggedOnly);
+        setUnlinkedOnly(pendingFilter.filter.unlinkedOnly);
+      }
+      const loaded = loadedRef.current;
+      if (
+        cardsRef.current !== null &&
+        loaded != null &&
+        loaded.generation === libraryGeneration() &&
+        loaded.mode === getDataMode()
+      ) {
+        return;
+      }
       void loadCards(cardsRef.current === null ? 'initial' : 'refresh');
     }, [loadCards]),
   );
@@ -599,9 +563,14 @@ export default function CardsScreen() {
   }, [loadCards]);
 
   const openFilters = useCallback(() => {
-    setSourceQuery('');
-    setFiltersOpen(true);
-  }, []);
+    openCardListFilter({
+      tags: selectedTags,
+      decks: selectedDecks,
+      untaggedOnly,
+      unlinkedOnly,
+    });
+    router.push('/cards/filters' as Href);
+  }, [selectedDecks, selectedTags, unlinkedOnly, untaggedOnly]);
 
   const listHeader =
     filtering || error ? (
@@ -662,15 +631,6 @@ export default function CardsScreen() {
                 </Pressable>
               )}
             </View>
-            {mode === 'list' ? (
-              <ListActionBar
-                enabled={hasSelection}
-                deleteLabel="Borrar tarjetas"
-                onDelete={openDelete}
-                onAddTags={() => openTags('add')}
-                onRemoveTags={() => openTags('remove')}
-              />
-            ) : null}
           </ThemedView>
           <FlatList
             ref={listRef}
@@ -679,7 +639,7 @@ export default function CardsScreen() {
             extraData={{ mode, selectedIds }}
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.list}
+            contentContainerStyle={[styles.list, mode === 'list' ? styles.listWithActions : null]}
             scrollEventThrottle={16}
             onScroll={onListScroll}
             onScrollBeginDrag={releaseCameraLock}
@@ -731,7 +691,21 @@ export default function CardsScreen() {
               </View>
             )}
           />
-          {showScrollTop ? <ScrollToTopButton onPress={scrollToTop} /> : null}
+          {showScrollTop ? (
+            <ScrollToTopButton
+              onPress={scrollToTop}
+              bottom={mode === 'list' ? LIST_ACTION_BAR_INSET + Spacing.two : undefined}
+            />
+          ) : null}
+          {mode === 'list' ? (
+            <ListActionBar
+              enabled={hasSelection}
+              deleteLabel="Borrar tarjetas"
+              onDelete={openDelete}
+              onAddTags={() => openTags('add')}
+              onRemoveTags={() => openTags('remove')}
+            />
+          ) : null}
           <ConfirmDeleteDialog
             visible={deleteOpen && mode === 'list'}
             title={deleteCopy.title}
@@ -754,23 +728,6 @@ export default function CardsScreen() {
             error={tagError}
             onClose={closeTags}
             onApply={(nextTags) => void (tagAction === 'remove' ? removeTags(nextTags) : applyTags(nextTags))}
-          />
-          <ChipPicker
-            visible={filtersOpen}
-            closeLabel="Cerrar filtros"
-            onClose={() => setFiltersOpen(false)}
-            query={sourceQuery}
-            onQueryChange={setSourceQuery}
-            placeholder="Buscar etiquetas y mazos"
-            searchLabel="Buscar etiquetas y mazos"
-            clearLabel="Borrar búsqueda de etiquetas y mazos"
-            chips={sourceChips}
-            leadingChips={absenceChips}
-            Icon={TagIcon}
-            emptyLabel={sourceEmptyLabel}
-            error={sourceChips.length === 0 ? sourceError : null}
-            onPress={toggleSource}
-            onRetry={retry}
           />
         </>
       )}
@@ -826,6 +783,9 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
     gap: Spacing.three,
     flexGrow: 1,
+  },
+  listWithActions: {
+    paddingBottom: Spacing.three + LIST_ACTION_BAR_INSET,
   },
   header: {
     gap: Spacing.three,

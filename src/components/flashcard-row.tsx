@@ -19,8 +19,6 @@ const COMPACT_CONTROL_SIZE = 28;
 const COMPACT_CONTROL_GAP = 4;
 const FLIP_THRESHOLD = 48;
 const FLIP_DURATION = 280;
-const EDGE_ZONE = 40;
-const CONTENT_INSET = STRIPE_WIDTH + Spacing.three;
 const CIRCLE_SIZE = 36;
 
 type Face = 'front' | 'back';
@@ -37,7 +35,7 @@ interface FlashcardRowProps {
   onToggleLink?: () => void;
   /**
    * `flip`: tocar o deslizar voltea la tarjeta.
-   * `open` y `select`: el centro ejecuta `onPress`; los extremos y el deslizamiento lateral voltean.
+   * `open` y `select`: el toque ejecuta `onPress`; el deslizamiento lateral voltea.
    */
   tapAction?: CardTapAction;
   onPress?: () => void;
@@ -65,7 +63,6 @@ export function FlashcardRow({
   const tags = card.tags ?? [];
   const rotation = useSharedValue(0);
   const settled = useSharedValue(0);
-  const cardWidth = useSharedValue(0);
   const [face, setFace] = useState<Face>('front');
   const pendingRemoval = Boolean(onToggleLink) && !linked;
   const faceColor = selected ? theme.backgroundSelected : pendingRemoval ? theme.background : theme.backgroundElement;
@@ -103,18 +100,8 @@ export function FlashcardRow({
 
     const tagPan = tagLine.pan;
 
-    const nearCardEdge = (x: number) => {
+    const respondToTap = () => {
       'worklet';
-      const width = cardWidth.value;
-      return width > EDGE_ZONE * 2 && (x <= EDGE_ZONE || x >= width - EDGE_ZONE);
-    };
-
-    const respondToTap = (x: number) => {
-      'worklet';
-      if (activatesOnTap && nearCardEdge(x)) {
-        turn(1);
-        return;
-      }
       if (activatesOnTap) {
         runOnJS(openCard)();
         return;
@@ -127,8 +114,8 @@ export function FlashcardRow({
         ? Gesture.Tap()
             .maxDuration(400)
             .maxDistance(10)
-            .onEnd((event) => {
-              respondToTap(event.x + CONTENT_INSET);
+            .onEnd(() => {
+              respondToTap();
             })
         : null;
 
@@ -145,8 +132,8 @@ export function FlashcardRow({
       pan.requireExternalGestureToFail(tagPan);
     }
 
-    const tap = Gesture.Tap().maxDuration(400).onEnd((event) => {
-      respondToTap(event.x);
+    const tap = Gesture.Tap().maxDuration(400).onEnd(() => {
+      respondToTap();
     });
     if (tagTap) {
       tap.requireExternalGestureToFail(tagTap);
@@ -175,7 +162,6 @@ export function FlashcardRow({
     };
   }, [
     activatesOnTap,
-    cardWidth,
     openCard,
     reorder.gesture,
     rotation,
@@ -254,12 +240,12 @@ export function FlashcardRow({
   const orderingHint = reorder.draggingEnabled
     ? 'Mantén pulsado y arrastra para cambiar el orden. Toca o desliza horizontalmente para dar la vuelta'
     : null;
-  const edgeFlipHint = 'Toca cerca de los extremos o desliza horizontalmente para dar la vuelta';
+  const swipeFlipHint = 'Desliza horizontalmente para dar la vuelta';
   const flipHint =
     tapAction === 'open'
-      ? `${pressAccessibilityHint ?? 'Toca para abrir la tarjeta'}. ${edgeFlipHint}`
+      ? `${pressAccessibilityHint ?? 'Toca para abrir la tarjeta'}. ${swipeFlipHint}`
       : tapAction === 'select'
-        ? `${selected ? 'Toca para quitar la selección' : 'Toca para seleccionar la tarjeta'}. ${edgeFlipHint}`
+        ? `${selected ? 'Toca para quitar la selección' : 'Toca para seleccionar la tarjeta'}. ${swipeFlipHint}`
         : selecting
           ? 'Mantén pulsado para seleccionar. Toca o desliza horizontalmente para dar la vuelta'
           : (orderingHint ?? 'Toca o desliza horizontalmente para dar la vuelta');
@@ -276,9 +262,6 @@ export function FlashcardRow({
             <View
               accessible
               accessibilityRole="button"
-              onLayout={(event) => {
-                cardWidth.value = event.nativeEvent.layout.width;
-              }}
               accessibilityLabel={
                 face === 'front' && tags.length > 0 ? `${faceLabel}. ${tags.join(', ')}` : faceLabel
               }

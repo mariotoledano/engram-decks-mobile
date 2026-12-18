@@ -1,23 +1,28 @@
+import type { ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { MinusIcon, PlusIcon, TrashIcon, type IconProps } from '@/components/icons';
 import { PrimaryButton } from '@/components/primary-button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-interface ListActionButtonProps {
+/** Hueco que la lista debe dejar libre para no quedar bajo el panel. */
+export const LIST_ACTION_BAR_INSET = 80;
+
+interface DockActionProps {
+  caption: string;
   label: string;
+  icon: (props: IconProps) => ReactNode;
   disabled: boolean;
-  tone: 'neutral' | 'accent' | 'danger';
+  tone: 'neutral' | 'danger';
   onPress?: () => void;
 }
 
-function ListActionButton({ label, disabled, tone, onPress }: ListActionButtonProps) {
+function DockAction({ caption, label, icon: Icon, disabled, tone, onPress }: DockActionProps) {
   const theme = useTheme();
   const inert = disabled || onPress == null;
-  const filled = tone === 'accent' || tone === 'danger';
-  const fill = tone === 'danger' ? theme.danger : theme.accent;
-  const fillPressed = tone === 'danger' ? theme.danger : theme.accentPressed;
+  const color = tone === 'danger' ? theme.danger : theme.text;
 
   return (
     <Pressable
@@ -26,28 +31,24 @@ function ListActionButton({ label, disabled, tone, onPress }: ListActionButtonPr
       accessibilityState={{ disabled: inert }}
       disabled={inert}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.actionButton,
-        filled
-          ? {
-              backgroundColor: pressed && !inert ? fillPressed : fill,
-              borderColor: pressed && !inert ? fillPressed : fill,
-              opacity: pressed && !inert && tone === 'danger' ? 0.85 : disabled ? 0.45 : 1,
-            }
-          : {
-              backgroundColor: pressed && !inert ? theme.backgroundSelected : theme.backgroundElement,
-              borderColor: theme.line,
-              opacity: disabled ? 0.45 : 1,
-            },
-        Platform.OS === 'web' ? { cursor: inert ? 'default' : 'pointer' } : null,
-      ]}>
-      <ThemedText
-        numberOfLines={2}
-        style={[styles.actionLabel, filled ? { color: tone === 'danger' ? '#FFFBF5' : theme.onAccent } : null]}>
-        {label}
-      </ThemedText>
+      style={[styles.action, { opacity: inert ? 0.38 : 1 }, Platform.OS === 'web' ? { cursor: inert ? 'default' : 'pointer' } : null]}>
+      {({ pressed }) => (
+        <>
+          <View style={[styles.iconWell, pressed && !inert ? { backgroundColor: theme.backgroundSelected } : null]}>
+            <Icon color={color} size={22} />
+          </View>
+          <ThemedText numberOfLines={1} style={[styles.actionCaption, { color }]}>
+            {caption}
+          </ThemedText>
+        </>
+      )}
     </Pressable>
   );
+}
+
+function subjectOf(label: string) {
+  const word = label.slice(label.lastIndexOf(' ') + 1);
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 interface ListActionBarProps {
@@ -59,11 +60,36 @@ interface ListActionBarProps {
 }
 
 export function ListActionBar({ enabled, deleteLabel, onDelete, onAddTags, onRemoveTags }: ListActionBarProps) {
+  const theme = useTheme();
+
   return (
-    <View style={styles.actions}>
-      <ListActionButton label="Añadir etiquetas" tone="neutral" disabled={!enabled} onPress={onAddTags} />
-      <ListActionButton label="Quitar etiquetas" tone="neutral" disabled={!enabled} onPress={onRemoveTags} />
-      <ListActionButton label={deleteLabel} tone="danger" disabled={!enabled} onPress={onDelete} />
+    <View pointerEvents="box-none" style={styles.dockSlot}>
+      <View style={[styles.dock, { backgroundColor: theme.backgroundElement, borderTopColor: theme.line }]}>
+        <DockAction
+          caption="Etiquetas"
+          label="Añadir etiquetas"
+          icon={PlusIcon}
+          tone="neutral"
+          disabled={!enabled}
+          onPress={onAddTags}
+        />
+        <DockAction
+          caption="Etiquetas"
+          label="Quitar etiquetas"
+          icon={MinusIcon}
+          tone="neutral"
+          disabled={!enabled}
+          onPress={onRemoveTags}
+        />
+        <DockAction
+          caption={subjectOf(deleteLabel)}
+          label={deleteLabel}
+          icon={TrashIcon}
+          tone="danger"
+          disabled={!enabled}
+          onPress={onDelete}
+        />
+      </View>
     </View>
   );
 }
@@ -174,24 +200,40 @@ export function ConfirmDeleteDialog({
 }
 
 const styles = StyleSheet.create({
-  actions: {
+  dockSlot: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 2,
+  },
+  dock: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: Spacing.two,
-  },
-  actionButton: {
-    flex: 1,
-    minHeight: 48,
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.one,
+    borderTopWidth: 1,
     paddingVertical: Spacing.two,
   },
-  actionLabel: {
-    textAlign: 'center',
+  action: {
+    flex: 1,
+    minHeight: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingVertical: Spacing.one,
+  },
+  iconWell: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionCaption: {
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
+    textAlign: 'center',
   },
   modalRoot: {
     flex: 1,

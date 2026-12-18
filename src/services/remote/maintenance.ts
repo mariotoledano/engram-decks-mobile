@@ -1,4 +1,5 @@
 import { apiRequest } from '@/services/api-client';
+import { bumpLibraryAfter } from '@/services/library-generation';
 import type { ConfirmWipeRequest, Flashcard, MaintenanceSummary } from '@/types/api';
 
 const WIPE: ConfirmWipeRequest = { confirm: 'BORRAR' };
@@ -26,13 +27,13 @@ export function listMaintenanceFlashcards(query: string, tag: string, deckId?: s
 }
 
 export function deleteAllDecks(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/decks', { method: 'DELETE', body: WIPE });
+  return bumpLibraryAfter(apiRequest<void>('/api/v1/maintenance/decks', { method: 'DELETE', body: WIPE }));
 }
 
 export function deleteAllFlashcards(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/flashcards', { method: 'DELETE', body: WIPE });
+  return bumpLibraryAfter(apiRequest<void>('/api/v1/maintenance/flashcards', { method: 'DELETE', body: WIPE }));
 }
 
 export function deleteUnlinkedFlashcards(): Promise<void> {
-  return apiRequest<void>('/api/v1/maintenance/unlinked', { method: 'DELETE', body: WIPE });
+  return bumpLibraryAfter(apiRequest<void>('/api/v1/maintenance/unlinked', { method: 'DELETE', body: WIPE }));
 }

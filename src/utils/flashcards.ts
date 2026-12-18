@@ -125,10 +125,27 @@ export function shuffleFlashcards(cards: Flashcard[]): Flashcard[] {
   return next;
 }
 
+export function tagsFromFlashcards(cards: readonly Flashcard[]): string[] {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const card of cards) {
+    for (const tag of card.tags ?? []) {
+      const trimmed = tag.trim();
+      const key = tagKey(trimmed);
+      if (key.length === 0 || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      tags.push(trimmed);
+    }
+  }
+  return tags.sort((left, right) => left.localeCompare(right, 'es'));
+}
+
 export function searchFlashcards(cards: Flashcard[], query: string): Flashcard[] {
   const tokens = normalizeSearchText(query).split(' ').filter((token) => token.length > 0);
   if (tokens.length === 0) {
-    return [...cards].sort(compareFlashcardsByRecent);
+    return cards;
   }
 
   return cards

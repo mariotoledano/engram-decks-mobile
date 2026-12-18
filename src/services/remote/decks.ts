@@ -1,4 +1,5 @@
 import { apiRequest } from '@/services/api-client';
+import { bumpLibraryAfter } from '@/services/library-generation';
 import type { CreateDeckRequest, Deck, PatchDeckRequest, UpdateDeckRequest } from '@/types/api';
 
 export function listDecks(): Promise<Deck[]> {
@@ -10,17 +11,17 @@ export function getDeck(id: string): Promise<Deck> {
 }
 
 export function createDeck(body: CreateDeckRequest): Promise<Deck> {
-  return apiRequest<Deck>('/api/v1/decks', { method: 'POST', body });
+  return bumpLibraryAfter(apiRequest<Deck>('/api/v1/decks', { method: 'POST', body }));
 }
 
 export function updateDeck(id: string, body: UpdateDeckRequest): Promise<Deck> {
-  return apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'PUT', body });
+  return bumpLibraryAfter(apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'PUT', body }));
 }
 
 export function patchDeck(id: string, body: PatchDeckRequest): Promise<Deck> {
-  return apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'PATCH', body });
+  return bumpLibraryAfter(apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'PATCH', body }));
 }
 
 export function deleteDeck(id: string): Promise<void> {
-  return apiRequest<void>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return bumpLibraryAfter(apiRequest<void>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'DELETE' }));
 }

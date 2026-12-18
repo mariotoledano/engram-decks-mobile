@@ -1,34 +1,32 @@
 import { router, useFocusEffect, useLocalSearchParams, useNavigation, type Href } from 'expo-router';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Modal, Platform, Pressable, RefreshControl, StyleSheet, TextInput, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, TextInput, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 
 import { BackLink } from '@/components/back-link';
+import { AddChipButton } from '@/components/chip-picker';
 import { DeckCoverEditor, type DeckCoverEditorHandle } from '@/components/deck-cover-editor';
 import { DeckReorderCell, DeckReorderProvider, type ListFrame, type ReorderControls } from '@/components/deck-reorder';
 import { ErrorView } from '@/components/error-view';
 import { ExistingCardPicker } from '@/components/existing-card-picker';
-import { FilterChipBox, FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
+import { FilterChipButton } from '@/components/filter-chip-box';
 import { FlashcardRow } from '@/components/flashcard-row';
-import { PlusIcon, TagIcon } from '@/components/icons';
+import { TagIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
 import { PrimaryButton } from '@/components/primary-button';
-import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { DEFAULT_DECK_COVER_COLOR, MaxContentWidth, Spacing } from '@/constants/theme';
+import { useCatalogPickerResult } from '@/hooks/use-catalog-picker';
 import { useTheme } from '@/hooks/use-theme';
 import { getDeck, patchDeck } from '@/services/decks';
 import { linkFlashcard, listFlashcardsByDeck, reorderFlashcards, unlinkFlashcard } from '@/services/flashcards';
-import { listTags } from '@/services/tags';
 import type { Deck, DeckCover, Flashcard } from '@/types/api';
 import { MAX_DECK_TAGS } from '@/utils/assign-tags';
-import { filterTagNames, tagKey } from '@/utils/flashcards';
+import { tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 const NAME_MAX_LENGTH = 120;
 const DESCRIPTION_MAX_LENGTH = 2000;
-const TAG_PICKER_HEIGHT = 180;
 
 function routeParam(value: string | string[] | undefined): string {
   if (Array.isArray(value)) {
@@ -150,7 +148,6 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const theme = useTheme();
   const navigation = useNavigation();
   const { height: windowHeight } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ deckId: string }>();
   const deckId = routeParam(params.deckId);
   const formReady = useRef(false);
@@ -176,13 +173,7 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const [coverColumnHeight, setCoverColumnHeight] = useState(0);
   const [titleHeight, setTitleHeight] = useState(0);
   const [descriptionLabelHeight, setDescriptionLabelHeight] = useState(0);
-  const [rowTags, setRowTags] = useState<string[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [catalog, setCatalog] = useState<string[] | null>(null);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
-  const [tagsOpen, setTagsOpen] = useState(false);
-  const [tagQuery, setTagQuery] = useState('');
-  const [tagNotice, setTagNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -191,25 +182,12 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [detachedIds, setDetachedIds] = useState<Set<string>>(new Set());
   const [pickerOpen, setPickerOpen] = useState(false);
-  const matchingTags = useMemo(() => filterTagNames(catalog ?? [], tagQuery), [catalog, tagQuery]);
-  const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
-  const visibleTags = useMemo(() => {
-    const rest = matchingTags.filter((tag) => !selectedTagKeys.has(tagKey(tag)));
-    return [...selectedTags, ...rest];
-  }, [matchingTags, selectedTagKeys, selectedTags]);
-  const tagChips = useMemo<FilterChip[]>(
-    () =>
-      visibleTags.map((tag) => ({
-        key: tagKey(tag),
-        label: tag,
-        selected: selectedTagKeys.has(tagKey(tag)),
-        accessibilityLabel: `Etiqueta ${tag}`,
-      })),
-    [selectedTagKeys, visibleTags],
-  );
-  const tagEmptyLabel =
-    catalog === null ? 'Cargando etiquetas…' : catalog.length === 0 ? 'No hay etiquetas' : 'Nada coincide con la búsqueda';
-  const shownTags = editable ? rowTags : (deck?.tags ?? []);
+  const { openTags } = useCatalogPickerResult((pending) => {
+    if (pending.kind === 'tags') {
+      setSelectedTags(pending.tags);
+    }
+  });
+  const shownTags = editable ? selectedTags : (deck?.tags ?? []);
 
   const pinSaveActions = editable && windowHeight < SMALL_SCREEN_HEIGHT;
 
@@ -229,11 +207,7 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     }
 
     try {
-      const [deckResult, cardsResult, tagsResult] = await Promise.allSettled([
-        getDeck(deckId),
-        listFlashcardsByDeck(deckId),
-        editable ? listTags() : Promise.resolve([]),
-      ]);
+      const [deckResult, cardsResult] = await Promise.allSettled([getDeck(deckId), listFlashcardsByDeck(deckId)]);
       if (deckResult.status === 'fulfilled') {
         const loaded = deckResult.value;
         setDeck(loaded);
@@ -242,7 +216,6 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
           setName(loaded.name);
           setDescription(loaded.description ?? '');
           setCover(loaded.cover ?? { type: 'COLOR', value: DEFAULT_DECK_COVER_COLOR });
-          setRowTags(loaded.tags ?? []);
           setSelectedTags(loaded.tags ?? []);
           formReady.current = true;
         }
@@ -273,14 +246,6 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
       } else {
         setCardsError(requestErrorMessage(cardsResult.reason));
       }
-      if (editable) {
-        if (tagsResult.status === 'fulfilled') {
-          setCatalog(tagsResult.value);
-          setCatalogError(null);
-        } else {
-          setCatalogError(requestErrorMessage(tagsResult.reason));
-        }
-      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -299,33 +264,14 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
     void load(deck === null ? 'initial' : 'refresh');
   }, [deck, load]);
 
-  const openTags = useCallback(() => {
-    setTagQuery('');
-    setTagNotice(null);
-    setTagsOpen(true);
-  }, []);
-
-  const toggleTag = useCallback(
+  const removeTag = useCallback(
     (key: string) => {
       if (saving) {
         return;
       }
-      const tag = rowTags.find((item) => tagKey(item) === key) ?? visibleTags.find((item) => tagKey(item) === key);
-      if (!tag) {
-        return;
-      }
-      const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!alreadySelected && selectedTags.length >= MAX_DECK_TAGS) {
-        setTagNotice(`Puedes asignar como máximo ${MAX_DECK_TAGS} etiquetas.`);
-        return;
-      }
-      setTagNotice(null);
-      setRowTags((current) => (current.some((item) => tagKey(item) === key) ? current : [...current, tag]));
-      setSelectedTags((current) =>
-        alreadySelected ? current.filter((item) => tagKey(item) !== key) : [...current, tag],
-      );
+      setSelectedTags((current) => current.filter((tag) => tagKey(tag) !== key));
     },
-    [rowTags, saving, selectedTags, visibleTags],
+    [saving],
   );
 
   const descriptionSectionHeight =
@@ -619,33 +565,22 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
                   chip={{
                     key: tagKey(tag),
                     label: tag,
-                    selected: selectedTagKeys.has(tagKey(tag)),
+                    selected: true,
                     accessibilityLabel: `Etiqueta ${tag}`,
                   }}
                   Icon={TagIcon}
-                  onPress={toggleTag}
+                  onPress={removeTag}
                 />
               ) : (
                 <TagChip key={tag} label={tag} />
               ),
             )}
             {editable ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Añadir etiquetas"
+              <AddChipButton
+                label="Añadir etiquetas"
                 disabled={saving}
-                onPress={openTags}
-                hitSlop={6}
-                style={({ pressed }) => [
-                  styles.addTag,
-                  {
-                    borderColor: theme.line,
-                    backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
-                  },
-                  Platform.OS === 'web' ? styles.webPointer : null,
-                ]}>
-                <PlusIcon color={theme.text} size={16} />
-              </Pressable>
+                onPress={() => openTags(selectedTags, MAX_DECK_TAGS)}
+              />
             ) : null}
           </View>
         ) : (
@@ -788,7 +723,7 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
         <View
           style={[
             styles.saveBar,
-            { paddingBottom: Math.max(insets.bottom, Spacing.three), borderTopColor: theme.line },
+            { borderTopColor: theme.line },
           ]}>
           {saveActions}
         </View>
@@ -800,37 +735,6 @@ export function DeckDetailScreen({ editable = false }: DeckDetailScreenProps) {
           onClose={() => setPickerOpen(false)}
           onAdd={addExistingCards}
         />
-      ) : null}
-      {editable ? (
-        <Modal visible={tagsOpen} transparent animationType="fade" onRequestClose={() => setTagsOpen(false)}>
-          <View style={styles.modalRoot}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Cerrar etiquetas"
-              onPress={() => setTagsOpen(false)}
-              style={styles.backdrop}
-            />
-            <View style={[styles.dialog, { backgroundColor: theme.background, borderColor: theme.line }]}>
-              <SearchField
-                value={tagQuery}
-                onChange={setTagQuery}
-                placeholder="Buscar etiquetas"
-                accessibilityLabel="Buscar etiquetas"
-                clearLabel="Borrar búsqueda de etiquetas"
-              />
-              <FilterChipBox
-                chips={tagChips}
-                Icon={TagIcon}
-                emptyLabel={tagEmptyLabel}
-                error={catalog === null ? catalogError : null}
-                height={TAG_PICKER_HEIGHT}
-                onPress={toggleTag}
-                onRetry={retry}
-              />
-              {tagNotice ? <ThemedText themeColor="danger">{tagNotice}</ThemedText> : null}
-            </View>
-          </View>
-        </Modal>
       ) : null}
     </ThemedView>
   );
@@ -899,36 +803,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
   },
-  addTag: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  webPointer: {
-    cursor: 'pointer',
-  },
-  modalRoot: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: Spacing.three,
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(20, 18, 16, 0.45)',
-  },
-  dialog: {
-    zIndex: 1,
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -958,6 +832,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
+    paddingBottom: Spacing.three,
     borderTopWidth: 1,
   },
   empty: {

@@ -103,6 +103,22 @@ export async function selectFlashcards(db: SQLiteDatabase): Promise<Flashcard[]>
   return rows.map((row) => toFlashcard(row, membership.get(row.id) ?? []));
 }
 
+/** Cards for the library list, plus deck id and name for filters. Skips covers and deck order. */
+export async function selectCardLibrary(db: SQLiteDatabase): Promise<{ cards: Flashcard[]; decks: Deck[] }> {
+  const rows = await db.getAllAsync<FlashcardRow>(
+    `SELECT id, front, back, tags, created_at, updated_at
+     FROM flashcards
+     ORDER BY COALESCE(updated_at, created_at) DESC, id ASC`,
+  );
+  const membership = await selectDeckIdMap(db);
+  const cards = rows.map((row) => toFlashcard(row, membership.get(row.id) ?? []));
+  const deckRows = await db.getAllAsync<{ id: string; name: string }>('SELECT id, name FROM decks');
+  return {
+    cards,
+    decks: deckRows.map((row) => ({ id: row.id, name: row.name })),
+  };
+}
+
 export async function selectMemberRows(db: SQLiteDatabase, deckId: string): Promise<FlashcardRow[]> {
   return db.getAllAsync<FlashcardRow>(
     `SELECT f.id, f.front, f.back, f.tags, f.created_at, f.updated_at
