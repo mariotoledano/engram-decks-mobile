@@ -14,7 +14,6 @@ export interface DeckRow {
   flashcard_order: string;
   created_at: string;
   updated_at: string;
-  last_time_studied_at: string | null;
   card_count: number;
 }
 
@@ -117,7 +116,6 @@ export function toDeck(row: DeckRow): Deck {
     cover: toCover(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    lastTimeStudiedAt: row.last_time_studied_at ?? undefined,
     cardCount: Number(row.card_count ?? 0),
   };
 }

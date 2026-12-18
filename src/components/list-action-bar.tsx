@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 
-import { MinusIcon, PlusIcon, TrashIcon, type IconProps } from '@/components/icons';
+import { TagIcon, TrashIcon, type IconProps } from '@/components/icons';
 import { PrimaryButton } from '@/components/primary-button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -46,20 +46,13 @@ function DockAction({ caption, label, icon: Icon, disabled, tone, onPress }: Doc
   );
 }
 
-function subjectOf(label: string) {
-  const word = label.slice(label.lastIndexOf(' ') + 1);
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
 interface ListActionBarProps {
   enabled: boolean;
-  deleteLabel: string;
   onDelete: () => void;
-  onAddTags: () => void;
-  onRemoveTags: () => void;
+  onTags: () => void;
 }
 
-export function ListActionBar({ enabled, deleteLabel, onDelete, onAddTags, onRemoveTags }: ListActionBarProps) {
+export function ListActionBar({ enabled, onDelete, onTags }: ListActionBarProps) {
   const theme = useTheme();
 
   return (
@@ -67,23 +60,15 @@ export function ListActionBar({ enabled, deleteLabel, onDelete, onAddTags, onRem
       <View style={[styles.dock, { backgroundColor: theme.backgroundElement, borderTopColor: theme.line }]}>
         <DockAction
           caption="Etiquetas"
-          label="Añadir etiquetas"
-          icon={PlusIcon}
+          label="Etiquetas"
+          icon={TagIcon}
           tone="neutral"
           disabled={!enabled}
-          onPress={onAddTags}
+          onPress={onTags}
         />
         <DockAction
-          caption="Etiquetas"
-          label="Quitar etiquetas"
-          icon={MinusIcon}
-          tone="neutral"
-          disabled={!enabled}
-          onPress={onRemoveTags}
-        />
-        <DockAction
-          caption={subjectOf(deleteLabel)}
-          label={deleteLabel}
+          caption="Eliminar"
+          label="Eliminar"
           icon={TrashIcon}
           tone="danger"
           disabled={!enabled}

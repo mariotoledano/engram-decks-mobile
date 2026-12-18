@@ -3,9 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_PORT, API_TIMEOUT_MS, developmentApiBaseUrl } from '@/constants/api';
 
 const STORAGE_KEY = 'engram.server-url';
+const HISTORY_KEY = 'engram.server-urls';
+const HISTORY_LIMIT = 8;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 let savedUrl: string | null = null;
+let history: string[] = [];
 
 export type ServerUrlResult = { ok: true; url: string } | { ok: false; message: string };
 
@@ -18,23 +21,51 @@ export function getApiBaseUrl(): string | null {
   return savedUrl ?? developmentApiBaseUrl();
 }
 
+export function listServerHistory(): string[] {
+  return history.slice();
+}
+
 export async function hydrateServerUrl(): Promise<void> {
   try {
     const stored = await AsyncStorage.getItem(STORAGE_KEY);
     if (!stored) {
       savedUrl = null;
-      return;
+    } else {
+      const normalized = normalizeServerUrl(stored);
+      savedUrl = normalized.ok ? normalized.url : null;
     }
-    const normalized = normalizeServerUrl(stored);
-    savedUrl = normalized.ok ? normalized.url : null;
   } catch {
     savedUrl = null;
+  }
+
+  try {
+    const raw = await AsyncStorage.getItem(HISTORY_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    history = Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && normalizeServerUrl(item).ok)
+      : [];
+  } catch {
+    history = [];
+  }
+  if (savedUrl != null && !history.includes(savedUrl)) {
+    history = [savedUrl, ...history].slice(0, HISTORY_LIMIT);
   }
 }
 
 export async function saveServerUrl(url: string): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEY, url);
   savedUrl = url;
+  await rememberServerUrl(url);
+}
+
+export async function rememberServerUrl(url: string): Promise<void> {
+  history = [url, ...history.filter((item) => item !== url)].slice(0, HISTORY_LIMIT);
+  await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+export async function forgetServerUrl(url: string): Promise<void> {
+  history = history.filter((item) => item !== url);
+  await AsyncStorage.setItem(HISTORY_KEY, JSON.stringify(history));
 }
 
 export function normalizeServerUrl(raw: string): ServerUrlResult {

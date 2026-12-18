@@ -7,14 +7,11 @@
     "icon": "./assets/images/icon.png",
     "scheme": "engramdecksmobile",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
     "android": {
       "package": "com.engramdecks.mobile",
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
-        "backgroundColor": "#F4EFE6",
+        "backgroundColor": "#F7EDE5",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -48,7 +45,7 @@
         {
           "backgroundColor": "#F4EFE6",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200
+          "imageWidth": 280
         }
       ],
       "expo-sqlite",

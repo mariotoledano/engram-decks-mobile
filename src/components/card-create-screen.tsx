@@ -13,6 +13,7 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useCatalogPickerResult } from '@/hooks/use-catalog-picker';
 import { useTheme } from '@/hooks/use-theme';
 import { getDeck } from '@/services/decks';
+import { queueFreeStudyCard } from '@/services/free-study-save';
 import { createFlashcard, moveFlashcard } from '@/services/flashcards';
 import { MAX_TAGS } from '@/utils/assign-tags';
 import type { PickedDeck } from '@/utils/catalog-picker';
@@ -29,11 +30,14 @@ function routeParam(value: string | string[] | undefined): string {
 export function CardCreateScreen() {
   const theme = useTheme();
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ deckId?: string; deckName?: string }>();
+  const params = useLocalSearchParams<{ deckId?: string; deckName?: string; freeStudySave?: string }>();
   const lockedDeckId = routeParam(params.deckId);
   const lockedDeckName = routeParam(params.deckName);
-  const decksLocked = lockedDeckId.length > 0;
-  const [lockedDeckLabel, setLockedDeckLabel] = useState(lockedDeckName);
+  const freeStudySave = routeParam(params.freeStudySave) === '1';
+  const decksLocked = lockedDeckId.length > 0 || freeStudySave;
+  const [lockedDeckLabel, setLockedDeckLabel] = useState(
+    freeStudySave ? lockedDeckName || 'Estudio libre' : lockedDeckName,
+  );
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedDecks, setSelectedDecks] = useState<PickedDeck[]>([]);
   const [front, setFront] = useState('');
@@ -60,7 +64,7 @@ export function CardCreateScreen() {
   }, [navigation]);
 
   useEffect(() => {
-    if (!decksLocked || lockedDeckName.length > 0) {
+    if (!decksLocked || freeStudySave || lockedDeckName.length > 0) {
       return;
     }
 
@@ -81,7 +85,7 @@ export function CardCreateScreen() {
     return () => {
       active = false;
     };
-  }, [decksLocked, lockedDeckId, lockedDeckName]);
+  }, [decksLocked, freeStudySave, lockedDeckId, lockedDeckName]);
 
   const removeTag = useCallback(
     (key: string) => {
@@ -117,10 +121,12 @@ export function CardCreateScreen() {
       const created = await createFlashcard({
         front: nextFront,
         back: nextBack,
-        deckIds: decksLocked ? [lockedDeckId] : selectedDecks.map((deck) => deck.id),
+        deckIds: freeStudySave ? [] : decksLocked ? [lockedDeckId] : selectedDecks.map((deck) => deck.id),
         tags: selectedTags,
       });
-      if (decksLocked) {
+      if (freeStudySave) {
+        queueFreeStudyCard(created);
+      } else if (lockedDeckId.length > 0) {
         try {
           await moveFlashcard(lockedDeckId, created.id, 0);
         } catch {
@@ -134,7 +140,7 @@ export function CardCreateScreen() {
     } finally {
       setSaving(false);
     }
-  }, [back, decksLocked, front, lockedDeckId, selectedDecks, selectedTags]);
+  }, [back, decksLocked, freeStudySave, front, lockedDeckId, selectedDecks, selectedTags]);
 
   return (
     <ThemedView style={styles.screen}>
@@ -192,10 +198,12 @@ export function CardCreateScreen() {
             {decksLocked ? (
               <FilterChipButton
                 chip={{
-                  key: lockedDeckId,
+                  key: freeStudySave ? 'estudio-libre' : lockedDeckId,
                   label: lockedDeckLabel || 'Mazo',
                   selected: true,
-                  accessibilityLabel: `Mazo ${lockedDeckLabel || 'Mazo'}`,
+                  accessibilityLabel: freeStudySave
+                    ? lockedDeckLabel || 'Estudio libre'
+                    : `Mazo ${lockedDeckLabel || 'Mazo'}`,
                 }}
                 Icon={DeckIcon}
                 interactive={false}

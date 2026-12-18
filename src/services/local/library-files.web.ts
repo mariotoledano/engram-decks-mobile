@@ -148,6 +148,16 @@ function migrateStore(store: Storage): void {
   }
 }
 
+export function deleteLibraryFile(id: string): void {
+  const store = browserStorage();
+  if (store == null) {
+    return;
+  }
+  store.removeItem(libraryKey(id));
+  store.removeItem(decksKey(id));
+  store.removeItem(cardsKey(id));
+}
+
 function libraryKey(id: string): string {
   return `${PREFIX}${id}`;
 }

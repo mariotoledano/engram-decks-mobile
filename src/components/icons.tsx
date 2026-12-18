@@ -1,4 +1,4 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 export interface IconProps {
   color: string;
@@ -171,6 +171,217 @@ export function TrashIcon({ color, size = 20 }: IconProps) {
       />
       <Path d="M10.4 10.8v5.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
       <Path d="M13.6 10.8v5.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function SunIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="3.35" stroke={color} strokeWidth={STROKE} />
+      <Path d="M12 3.35v1.85" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M12 18.8v1.85" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M3.35 12h1.85" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M18.8 12h1.85" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M5.85 5.85 7.15 7.15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M16.85 16.85 18.15 18.15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M18.15 5.85 16.85 7.15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M7.15 16.85 5.85 18.15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function MoonIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M14.55 4.7A7.7 7.7 0 1 0 19.2 15.15 6.25 6.25 0 0 1 14.55 4.7Z"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function SystemThemeIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="12" r="7.35" stroke={color} strokeWidth={STROKE} />
+      <Path d="M12 4.65v14.7" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M12 4.65a7.35 7.35 0 0 1 0 14.7Z" fill={color} />
+    </Svg>
+  );
+}
+
+export function UserIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="12" cy="8.15" r="3.15" stroke={color} strokeWidth={STROKE} />
+      <Path
+        d="M5.35 19.15c.85-3.15 3.35-4.85 6.65-4.85s5.8 1.7 6.65 4.85"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function FontSizeLetterIcon({
+  color,
+  size = 20,
+  fontSize = 14,
+}: IconProps & { fontSize?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <SvgText
+        x="12"
+        y="17.5"
+        fill={color}
+        fontSize={fontSize}
+        fontWeight="700"
+        textAnchor="middle">
+        A
+      </SvgText>
+    </Svg>
+  );
+}
+
+export function AlignLeftIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M4.5 6.5h15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M4.5 12h10" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M4.5 17.5h13" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function AlignCenterIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M4.5 6.5h15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M7 12h10" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M5.5 17.5h13" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function AlignRightIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M4.5 6.5h15" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M9.5 12h10" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M6.5 17.5h13" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function AlignTopIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="5" y="3.4" width="14" height="17.2" rx="2" stroke={color} strokeWidth={STROKE} />
+      <Path d="M8 7.2h8" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M8 10.4h5.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function AlignMiddleIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="5" y="3.4" width="14" height="17.2" rx="2" stroke={color} strokeWidth={STROKE} />
+      <Path d="M8 10.4h8" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M8 13.6h5.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function CopyIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x="8.25"
+        y="8.25"
+        width="10.5"
+        height="10.5"
+        rx="2"
+        stroke={color}
+        strokeWidth={STROKE}
+      />
+      <Path
+        d="M15.75 8.25V6.75A2.25 2.25 0 0 0 13.5 4.5h-6.75A2.25 2.25 0 0 0 4.5 6.75v6.75a2.25 2.25 0 0 0 2.25 2.25H8.25"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function DownloadIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 4.75v9.5" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path
+        d="M8.25 11.25 12 15l3.75-3.75"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M6.25 16.25v1.5c0 .97.78 1.75 1.75 1.75h8c.97 0 1.75-.78 1.75-1.75v-1.5"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function PlugIcon({ color, size = 20, connected = false }: IconProps & { connected?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M8.5 3.75v4.5" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M15.5 3.75v4.5" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path
+        d="M6.75 8.25h10.5v3.1a5.25 5.25 0 0 1-5.25 5.25h0A5.25 5.25 0 0 1 6.75 11.35V8.25Z"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+      />
+      <Path
+        d={connected ? 'M12 16.6v3.65' : 'M12 16.6v1.4M12 20.15v.6'}
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function ShareIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 15.25V4.75" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path
+        d="M8.25 8.25 12 4.5l3.75 3.75"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M6.75 11.5v6.25c0 .97.78 1.75 1.75 1.75h7c.97 0 1.75-.78 1.75-1.75V11.5"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 }

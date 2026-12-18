@@ -35,7 +35,7 @@ import { listDecks } from '@/services/decks';
 import { deleteFlashcard, listFlashcards, patchFlashcard } from '@/services/flashcards';
 import { libraryGeneration } from '@/services/library-generation';
 import type { Deck, Flashcard } from '@/types/api';
-import { saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
+import { saveTagUpdates, tagLimitMessage, type TagAssignChange } from '@/utils/assign-tags';
 import { normalizeSearchText } from '@/utils/decks';
 import {
   compareFlashcardsByRecent,
@@ -107,7 +107,7 @@ export default function CardsScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [tagAction, setTagAction] = useState<'add' | 'remove' | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [tagSaving, setTagSaving] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
   const searching = normalizeSearchText(query).length > 0;
@@ -144,7 +144,7 @@ export default function CardsScreen() {
       setDeleteOpen(false);
       setDeleteError(null);
       if (!tagSaving) {
-        setTagAction(null);
+        setTagsOpen(false);
         setTagError(null);
       }
     }
@@ -424,37 +424,40 @@ export default function CardsScreen() {
     setDeleteError(null);
   }, [deleting]);
 
-  const openTags = useCallback(
-    (action: 'add' | 'remove') => {
-      if (!hasSelection || tagSaving) {
-        return;
-      }
-      setTagError(null);
-      setTagAction(action);
-    },
-    [hasSelection, tagSaving],
-  );
+  const openTags = useCallback(() => {
+    if (!hasSelection || tagSaving) {
+      return;
+    }
+    setTagError(null);
+    setTagsOpen(true);
+  }, [hasSelection, tagSaving]);
 
   const closeTags = useCallback(() => {
     if (tagSaving) {
       return;
     }
-    setTagAction(null);
+    setTagsOpen(false);
     setTagError(null);
   }, [tagSaving]);
 
-  const applyTags = useCallback(
-    async (adding: string[]) => {
+  const saveTags = useCallback(
+    async ({ adding, removing }: TagAssignChange) => {
       if (selectedCards.length === 0 || tagSaving) {
+        return;
+      }
+      if (adding.length === 0 && removing.length === 0) {
+        setTagsOpen(false);
+        setTagError(null);
         return;
       }
 
       setTagSaving(true);
       setTagError(null);
       try {
-        const { updated, overLimit, error: saveError } = await saveTagAdditions(
+        const { updated, overLimit, error: saveError } = await saveTagUpdates(
           selectedCards.map((card) => ({ id: card.id, label: cardQuote(card.front), tags: card.tags })),
           adding,
+          removing,
           (id, nextTags) => patchFlashcard(id, { tags: nextTags }),
         );
         if (updated.length > 0) {
@@ -475,45 +478,7 @@ export default function CardsScreen() {
         if (message.length > 0) {
           setTagError(message.join('\n'));
         } else {
-          setTagAction(null);
-        }
-      } finally {
-        setTagSaving(false);
-      }
-    },
-    [selectedCards, tagSaving],
-  );
-
-  const removeTags = useCallback(
-    async (removing: string[]) => {
-      if (selectedCards.length === 0 || tagSaving) {
-        return;
-      }
-
-      setTagSaving(true);
-      setTagError(null);
-      try {
-        const { updated, error: saveError } = await saveTagRemovals(
-          selectedCards.map((card) => ({ id: card.id, label: cardQuote(card.front), tags: card.tags })),
-          removing,
-          (id, nextTags) => patchFlashcard(id, { tags: nextTags }),
-        );
-        if (updated.length > 0) {
-          const byId = new Map(updated.map((card) => [card.id, card]));
-          const apply = (list: Flashcard[] | null) =>
-            list === null
-              ? list
-              : list.map((card) => {
-                  const next = byId.get(card.id);
-                  return next ? { ...card, ...next, position: next.position ?? card.position } : card;
-                });
-          setCards(apply);
-          cardsRef.current = apply(cardsRef.current);
-        }
-        if (saveError) {
-          setTagError(saveError);
-        } else {
-          setTagAction(null);
+          setTagsOpen(false);
         }
       } finally {
         setTagSaving(false);
@@ -612,11 +577,11 @@ export default function CardsScreen() {
                 <FilterChipButton key={chip.key} chip={chip} Icon={TagIcon} onPress={toggleSource} />
               ))}
               {selectedChips.length > 0 ? (
-                <AddChipButton label="Filtrar por etiquetas o mazos" onPress={openFilters} />
+                <AddChipButton label="Filtrar por etiquetas y mazos" onPress={openFilters} />
               ) : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Filtrar por etiquetas o mazos"
+                  accessibilityLabel="Filtrar por etiquetas y mazos"
                   onPress={openFilters}
                   style={({ pressed }) => [
                     styles.promptChip,
@@ -627,7 +592,7 @@ export default function CardsScreen() {
                     Platform.OS === 'web' ? styles.webPointer : null,
                   ]}>
                   <PlusIcon color={theme.textSecondary} size={16} />
-                  <ThemedText type="small">Filtrar por etiquetas o mazos</ThemedText>
+                  <ThemedText type="small">Filtrar por etiquetas y mazos</ThemedText>
                 </Pressable>
               )}
             </View>
@@ -698,13 +663,7 @@ export default function CardsScreen() {
             />
           ) : null}
           {mode === 'list' ? (
-            <ListActionBar
-              enabled={hasSelection}
-              deleteLabel="Borrar tarjetas"
-              onDelete={openDelete}
-              onAddTags={() => openTags('add')}
-              onRemoveTags={() => openTags('remove')}
-            />
+            <ListActionBar enabled={hasSelection} onDelete={openDelete} onTags={openTags} />
           ) : null}
           <ConfirmDeleteDialog
             visible={deleteOpen && mode === 'list'}
@@ -716,18 +675,13 @@ export default function CardsScreen() {
             onConfirm={() => void confirmDelete()}
           />
           <TagAssignScreen
-            visible={tagAction != null && mode === 'list'}
-            mode={tagAction ?? 'add'}
-            hint={
-              tagAction === 'remove'
-                ? 'Se quitarán de las tarjetas seleccionadas.'
-                : 'Se añadirán a las tarjetas seleccionadas.'
-            }
-            extraTags={selectedCardTags}
+            visible={tagsOpen && mode === 'list'}
+            hint="Las etiquetas activas están en las tarjetas seleccionadas. Al guardar, las que actives se añadirán a todas y las que desactives se quitarán de todas."
+            assignedTags={selectedCardTags}
             busy={tagSaving}
             error={tagError}
             onClose={closeTags}
-            onApply={(nextTags) => void (tagAction === 'remove' ? removeTags(nextTags) : applyTags(nextTags))}
+            onSave={(change) => void saveTags(change)}
           />
         </>
       )}

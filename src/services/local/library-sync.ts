@@ -3,6 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getDatabase, setAfterLocalWrite, withDatabase, withTransaction } from '@/services/local/database';
 import {
+  deleteLibraryFile,
   exportExternalLibrary,
   importExternalLibrary,
   isCompleteLibrary,
@@ -20,10 +21,34 @@ import { DEVICE_LIBRARY_ID, STARTER_LIBRARY_ID, starterLibrary } from '@/service
 const ACTIVE_LIBRARY_KEY = 'engram.library-id';
 
 let activeLibraryId: string | null = null;
+let activeLibraryName: string | null = null;
 let persistLibraries = true;
+const listeners = new Set<() => void>();
 
 export function getActiveLibraryId(): string | null {
   return activeLibraryId;
+}
+
+export function getActiveLibraryName(): string | null {
+  return activeLibraryName;
+}
+
+export function subscribeActiveLibrary(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function emit() {
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function libraryLabel(snapshotName: string, id: string): string {
+  const name = snapshotName.trim();
+  return name.length > 0 ? name : id;
 }
 
 export function listLibraryIds(): string[] {
@@ -94,12 +119,76 @@ export async function importLibrary(): Promise<string> {
   return id;
 }
 
-export async function exportActiveLibrary(): Promise<void> {
-  const id = activeLibraryId;
-  if (id == null || !isCompleteLibrary(id)) {
-    throw new Error('No hay una biblioteca activa.');
+export async function deleteLibrary(id: string): Promise<void> {
+  if (!isCompleteLibrary(id)) {
+    throw new Error(`No está la biblioteca ${id}.`);
+  }
+  const remaining = listLibraryIds().filter((item) => item !== id);
+  const next = remaining[0];
+  if (next == null) {
+    throw new Error('Tiene que quedar al menos una biblioteca.');
+  }
+  const wasActive = activeLibraryId === id;
+  deleteLibraryFile(id);
+  if (wasActive) {
+    await selectLibrary(next);
+  }
+}
+
+export async function copyLibrary(id: string): Promise<string> {
+  const snapshot = await readLibrary(id);
+  const baseName = snapshot.libraryName.trim() || id;
+  let copyName = `${baseName} copia`;
+  let copyId = assertLibraryId(copyName);
+  let index = 2;
+  while (isCompleteLibrary(copyId)) {
+    copyName = `${baseName} copia ${index}`;
+    copyId = assertLibraryId(copyName);
+    index += 1;
+  }
+  await writeLibrary(copyId, { ...snapshot, libraryName: copyName });
+  return copyId;
+}
+
+export async function renameLibrary(id: string, name: string): Promise<string> {
+  const nextId = assertLibraryId(name);
+  const snapshot = await readLibrary(id);
+  const libraryName = name.trim();
+  if (nextId === id) {
+    await writeLibrary(id, { ...snapshot, libraryName });
+    if (activeLibraryId === id) {
+      activeLibraryName = libraryLabel(libraryName, id);
+      emit();
+    }
+    return id;
+  }
+  if (isCompleteLibrary(nextId)) {
+    throw new Error(`Ya existe la biblioteca ${nextId}.`);
+  }
+  await writeLibrary(nextId, { ...snapshot, libraryName });
+  deleteLibraryFile(id);
+  if (activeLibraryId === id) {
+    activeLibraryId = nextId;
+    activeLibraryName = libraryLabel(libraryName, nextId);
+    await AsyncStorage.setItem(ACTIVE_LIBRARY_KEY, nextId);
+    emit();
+  }
+  return nextId;
+}
+
+export async function exportLibrary(id: string): Promise<void> {
+  if (!isCompleteLibrary(id)) {
+    throw new Error(`No está la biblioteca ${id}.`);
   }
   await exportExternalLibrary(id);
+}
+
+export async function exportActiveLibrary(): Promise<void> {
+  const id = activeLibraryId;
+  if (id == null) {
+    throw new Error('No hay una biblioteca activa.');
+  }
+  await exportLibrary(id);
 }
 
 export function isPickerCancel(error: unknown): boolean {
@@ -124,7 +213,9 @@ async function openLibrary(id: string, options?: { force?: boolean }): Promise<v
   }
   const snapshot = await readLibrary(id);
   const previous = activeLibraryId;
+  const previousName = activeLibraryName;
   activeLibraryId = id;
+  activeLibraryName = libraryLabel(snapshot.libraryName, id);
   persistLibraries = false;
   try {
     await withTransaction(async (db) => {
@@ -132,11 +223,13 @@ async function openLibrary(id: string, options?: { force?: boolean }): Promise<v
     });
   } catch (error) {
     activeLibraryId = previous;
+    activeLibraryName = previousName;
     throw error;
   } finally {
     persistLibraries = true;
   }
   await AsyncStorage.setItem(ACTIVE_LIBRARY_KEY, id);
+  emit();
 }
 
 async function hasRows(db: SQLiteDatabase): Promise<boolean> {
@@ -147,7 +240,7 @@ async function hasRows(db: SQLiteDatabase): Promise<boolean> {
 
 async function readSnapshot(db: SQLiteDatabase): Promise<LibrarySnapshot> {
   const decks = await db.getAllAsync<StoredDeck>(
-    `SELECT id, name, description, tags, cover_type, cover_value, flashcard_order, created_at, updated_at, last_time_studied_at
+    `SELECT id, name, description, tags, cover_type, cover_value, flashcard_order, created_at, updated_at
      FROM decks
      ORDER BY rowid`,
   );
@@ -170,7 +263,7 @@ async function replaceAll(db: SQLiteDatabase, snapshot: LibrarySnapshot): Promis
     await db.runAsync(
       `INSERT INTO decks (
         id, name, description, tags, cover_type, cover_value, flashcard_order, created_at, updated_at, last_time_studied_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
       deck.id,
       deck.name,
       deck.description,
@@ -180,7 +273,6 @@ async function replaceAll(db: SQLiteDatabase, snapshot: LibrarySnapshot): Promis
       JSON.stringify(deck.flashcardOrder),
       deck.createdAt,
       deck.updatedAt,
-      deck.lastTimeStudiedAt,
     );
   }
   for (const card of snapshot.cards) {
@@ -218,7 +310,6 @@ function toLibraryDeck(row: StoredDeck): LibraryDeck {
     flashcardOrder: parseStringArray(row.flashcard_order),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    lastTimeStudiedAt: row.last_time_studied_at,
   };
 }
 
@@ -244,7 +335,6 @@ interface StoredDeck {
   flashcard_order: string;
   created_at: string;
   updated_at: string;
-  last_time_studied_at: string | null;
 }
 
 interface StoredCard {

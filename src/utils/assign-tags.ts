@@ -10,6 +10,11 @@ export interface TaggedItem {
   tags?: readonly string[] | null;
 }
 
+export interface TagAssignChange {
+  adding: string[];
+  removing: string[];
+}
+
 export interface TagAdditionPlan {
   ready: { id: string; tags: string[] }[];
   overLimit: string[];
@@ -37,30 +42,6 @@ export function mergeTags(current: readonly string[], adding: readonly string[])
   return next;
 }
 
-export function planTagAdditions(
-  items: readonly TaggedItem[],
-  adding: readonly string[],
-  maxTags: number = MAX_TAGS,
-): TagAdditionPlan {
-  const ready: { id: string; tags: string[] }[] = [];
-  const overLimit: string[] = [];
-
-  for (const item of items) {
-    const current = mergeTags(item.tags ?? [], []);
-    const merged = mergeTags(current, adding);
-    if (merged.length === current.length) {
-      continue;
-    }
-    if (merged.length > maxTags) {
-      overLimit.push(item.label);
-      continue;
-    }
-    ready.push({ id: item.id, tags: merged });
-  }
-
-  return { ready, overLimit };
-}
-
 export function tagLimitMessage(kind: 'mazo' | 'tarjeta', labels: readonly string[]): string {
   if (labels.length === 0) {
     return '';
@@ -74,56 +55,55 @@ export function tagLimitMessage(kind: 'mazo' | 'tarjeta', labels: readonly strin
   return `No se han añadido etiquetas a ${labels.length} ${noun} porque superarían el máximo de ${maxTags}.`;
 }
 
-export function planTagRemovals(
-  items: readonly TaggedItem[],
+export function applyTagEdit(
+  current: readonly string[],
+  adding: readonly string[],
   removing: readonly string[],
-): { ready: { id: string; tags: string[] }[] } {
+): string[] {
   const drop = new Set(removing.map(tagKey).filter((key) => key.length > 0));
+  return mergeTags(current, adding).filter((tag) => !drop.has(tagKey(tag)));
+}
+
+function sameTags(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+  return left.every((tag, index) => tagKey(tag) === tagKey(right[index] ?? ''));
+}
+
+export function planTagUpdates(
+  items: readonly TaggedItem[],
+  adding: readonly string[],
+  removing: readonly string[],
+  maxTags: number = MAX_TAGS,
+): TagAdditionPlan {
   const ready: { id: string; tags: string[] }[] = [];
+  const overLimit: string[] = [];
 
   for (const item of items) {
     const current = mergeTags(item.tags ?? [], []);
-    const next = current.filter((tag) => !drop.has(tagKey(tag)));
-    if (next.length === current.length) {
+    const next = applyTagEdit(current, adding, removing);
+    if (sameTags(next, current)) {
+      continue;
+    }
+    if (next.length > maxTags) {
+      overLimit.push(item.label);
       continue;
     }
     ready.push({ id: item.id, tags: next });
   }
 
-  return { ready };
+  return { ready, overLimit };
 }
 
-export async function saveTagRemovals<T>(
-  items: readonly TaggedItem[],
-  removing: readonly string[],
-  save: (id: string, tags: string[]) => Promise<T>,
-): Promise<{ updated: T[]; error: string | null }> {
-  const plan = planTagRemovals(items, removing);
-  if (plan.ready.length === 0) {
-    return { updated: [], error: null };
-  }
-
-  const results = await Promise.allSettled(plan.ready.map((item) => save(item.id, item.tags)));
-  const updated: T[] = [];
-  let error: string | null = null;
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      updated.push(result.value);
-    } else if (error === null) {
-      error = requestErrorMessage(result.reason);
-    }
-  }
-
-  return { updated, error };
-}
-
-export async function saveTagAdditions<T>(
+export async function saveTagUpdates<T>(
   items: readonly TaggedItem[],
   adding: readonly string[],
+  removing: readonly string[],
   save: (id: string, tags: string[]) => Promise<T>,
   maxTags: number = MAX_TAGS,
 ): Promise<{ updated: T[]; overLimit: string[]; error: string | null }> {
-  const plan = planTagAdditions(items, adding, maxTags);
+  const plan = planTagUpdates(items, adding, removing, maxTags);
   if (plan.ready.length === 0) {
     return { updated: [], overLimit: plan.overLimit, error: null };
   }

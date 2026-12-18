@@ -11,7 +11,6 @@ export interface LibraryDeck {
   flashcardOrder: string[];
   createdAt: string;
   updatedAt: string;
-  lastTimeStudiedAt: string | null;
 }
 
 export interface LibraryCard {
@@ -145,7 +144,6 @@ function parseDeck(value: unknown): LibraryDeck {
     flashcardOrder: readIdList(document.flashcardOrder, 'flashcardOrder'),
     createdAt,
     updatedAt: readDate(document.updatedAt) ?? createdAt,
-    lastTimeStudiedAt: readDate(document.lastTimeStudiedAt),
   };
 }
 
@@ -174,7 +172,6 @@ function deckDocument(deck: LibraryDeck): Record<string, unknown> {
     flashcardOrder: deck.flashcardOrder,
     createdAt: deck.createdAt,
     updatedAt: deck.updatedAt,
-    lastTimeStudiedAt: deck.lastTimeStudiedAt,
   };
 }
 

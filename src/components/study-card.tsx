@@ -5,7 +5,9 @@ import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { useCardDisplayPreference } from '@/hooks/use-card-display';
 import { useTheme } from '@/hooks/use-theme';
+import { CARD_FONT_METRICS } from '@/services/card-display';
 import type { Flashcard } from '@/types/api';
 
 const STRIPE_WIDTH = 4;
@@ -31,6 +33,12 @@ export function StudyCard({
   onNext,
 }: StudyCardProps) {
   const theme = useTheme();
+  const display = useCardDisplayPreference();
+  const metrics = CARD_FONT_METRICS[display.fontSize];
+  const copyStyle = [
+    styles.copy,
+    { justifyContent: display.vertical === 'top' ? ('flex-start' as const) : ('center' as const) },
+  ];
   const { width } = useWindowDimensions();
   const rotation = useSharedValue(0);
   const settled = useSharedValue(0);
@@ -203,9 +211,15 @@ export function StudyCard({
           <GestureDetector gesture={frontNative}>
             <ScrollView
               style={styles.scroll}
-              contentContainerStyle={styles.copy}
+              contentContainerStyle={copyStyle}
               showsVerticalScrollIndicator={false}>
-              <ThemedText style={styles.faceText}>{card.front}</ThemedText>
+              <ThemedText
+                style={[
+                  styles.faceText,
+                  { fontSize: metrics.fontSize, lineHeight: metrics.lineHeight, textAlign: display.align },
+                ]}>
+                {card.front}
+              </ThemedText>
             </ScrollView>
           </GestureDetector>
           <View style={styles.stripe} />
@@ -217,9 +231,15 @@ export function StudyCard({
           <GestureDetector gesture={backNative}>
             <ScrollView
               style={styles.scroll}
-              contentContainerStyle={styles.copy}
+              contentContainerStyle={copyStyle}
               showsVerticalScrollIndicator={false}>
-              <ThemedText style={styles.faceText}>{card.back}</ThemedText>
+              <ThemedText
+                style={[
+                  styles.faceText,
+                  { fontSize: metrics.fontSize, lineHeight: metrics.lineHeight, textAlign: display.align },
+                ]}>
+                {card.back}
+              </ThemedText>
             </ScrollView>
           </GestureDetector>
           <View style={[styles.stripe, { backgroundColor: theme.accent }]} />
@@ -261,7 +281,5 @@ const styles = StyleSheet.create({
   },
   faceText: {
     textAlign: 'center',
-    fontSize: 22,
-    lineHeight: 32,
   },
 });

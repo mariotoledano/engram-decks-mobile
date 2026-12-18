@@ -68,6 +68,13 @@ export async function readLibrary(id: string): Promise<LibrarySnapshot> {
   return parseLibrary(await file.text(), id);
 }
 
+export function deleteLibraryFile(id: string): void {
+  const file = libraryFile(id);
+  if (file.exists) {
+    file.delete();
+  }
+}
+
 export async function writeLibrary(id: string, snapshot: LibrarySnapshot): Promise<void> {
   await migrateLegacyLibraries();
   const file = libraryFile(id);

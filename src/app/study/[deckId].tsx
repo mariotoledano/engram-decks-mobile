@@ -6,6 +6,7 @@ import { ErrorView } from '@/components/error-view';
 import { LoadingView } from '@/components/loading-view';
 import { StudySession } from '@/components/study-session';
 import { ThemedView } from '@/components/themed-view';
+import { recordDeckUse } from '@/services/deck-usage';
 import { listFlashcardsByDeck } from '@/services/flashcards';
 import type { Flashcard } from '@/types/api';
 import { shuffleFlashcards } from '@/utils/flashcards';
@@ -50,6 +51,13 @@ export default function StudyScreen() {
   useEffect(() => {
     void loadCards();
   }, [loadCards]);
+
+  useEffect(() => {
+    if (cards === null || deckId.length === 0) {
+      return;
+    }
+    void recordDeckUse(deckId);
+  }, [cards, deckId]);
 
   return (
     <ThemedView style={styles.screen}>

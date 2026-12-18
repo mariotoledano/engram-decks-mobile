@@ -9,9 +9,23 @@ const STORAGE_KEY = 'engram.data-mode';
 
 let mode: DataMode = 'local';
 let persist: Promise<void> = Promise.resolve();
+const listeners = new Set<() => void>();
 
 export function getDataMode(): DataMode {
   return mode;
+}
+
+export function subscribeDataMode(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function emit() {
+  for (const listener of listeners) {
+    listener();
+  }
 }
 
 export function dataModeLabel(value: DataMode): string {
@@ -39,6 +53,7 @@ export async function hydrateDataMode(): Promise<DataMode> {
   if (mode === 'local') {
     await activateLocalLibrary();
   }
+  emit();
   return mode;
 }
 
@@ -48,6 +63,7 @@ export function setDataMode(next: DataMode): Promise<void> {
   }
   const previous = mode;
   mode = next;
+  emit();
   const write = persist.then(async () => {
     if (mode !== next) {
       return;
@@ -63,6 +79,7 @@ export function setDataMode(next: DataMode): Promise<void> {
     } catch (error) {
       if (mode === next) {
         mode = previous;
+        emit();
       }
       throw error;
     }

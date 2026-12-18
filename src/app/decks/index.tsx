@@ -28,7 +28,7 @@ import { usePinnedSelectionList } from '@/hooks/use-pinned-selection-list';
 import { useTheme } from '@/hooks/use-theme';
 import { deleteDeck, listDecks, patchDeck } from '@/services/decks';
 import type { Deck } from '@/types/api';
-import { MAX_DECK_TAGS, saveTagAdditions, saveTagRemovals, tagLimitMessage } from '@/utils/assign-tags';
+import { MAX_DECK_TAGS, saveTagUpdates, tagLimitMessage, type TagAssignChange } from '@/utils/assign-tags';
 import { editDeckHref, normalizeSearchText, searchDeckHref, searchDecks, studyDeckHref } from '@/utils/decks';
 import { EMPTY_SELECTION, includeSelected } from '@/utils/pinned-selection';
 import { requestErrorMessage } from '@/utils/request-feedback';
@@ -66,7 +66,7 @@ export default function DecksScreen() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [tagAction, setTagAction] = useState<'add' | 'remove' | null>(null);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const [tagSaving, setTagSaving] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
   const searching = normalizeSearchText(query).length > 0;
@@ -94,7 +94,7 @@ export default function DecksScreen() {
       setDeleteOpen(false);
       setDeleteError(null);
       if (!tagSaving) {
-        setTagAction(null);
+        setTagsOpen(false);
         setTagError(null);
       }
     }
@@ -199,37 +199,40 @@ export default function DecksScreen() {
     setDeleteError(null);
   }, [deleting]);
 
-  const openTags = useCallback(
-    (action: 'add' | 'remove') => {
-      if (!hasSelection || tagSaving) {
-        return;
-      }
-      setTagError(null);
-      setTagAction(action);
-    },
-    [hasSelection, tagSaving],
-  );
+  const openTags = useCallback(() => {
+    if (!hasSelection || tagSaving) {
+      return;
+    }
+    setTagError(null);
+    setTagsOpen(true);
+  }, [hasSelection, tagSaving]);
 
   const closeTags = useCallback(() => {
     if (tagSaving) {
       return;
     }
-    setTagAction(null);
+    setTagsOpen(false);
     setTagError(null);
   }, [tagSaving]);
 
-  const applyTags = useCallback(
-    async (adding: string[]) => {
+  const saveTags = useCallback(
+    async ({ adding, removing }: TagAssignChange) => {
       if (selectedDecks.length === 0 || tagSaving) {
+        return;
+      }
+      if (adding.length === 0 && removing.length === 0) {
+        setTagsOpen(false);
+        setTagError(null);
         return;
       }
 
       setTagSaving(true);
       setTagError(null);
       try {
-        const { updated, overLimit, error: saveError } = await saveTagAdditions(
+        const { updated, overLimit, error: saveError } = await saveTagUpdates(
           selectedDecks.map((deck) => ({ id: deck.id, label: deck.name, tags: deck.tags })),
           adding,
+          removing,
           (id, tags) => patchDeck(id, { tags }),
           MAX_DECK_TAGS,
         );
@@ -244,40 +247,7 @@ export default function DecksScreen() {
         if (message.length > 0) {
           setTagError(message.join('\n'));
         } else {
-          setTagAction(null);
-        }
-      } finally {
-        setTagSaving(false);
-      }
-    },
-    [selectedDecks, tagSaving],
-  );
-
-  const removeTags = useCallback(
-    async (removing: string[]) => {
-      if (selectedDecks.length === 0 || tagSaving) {
-        return;
-      }
-
-      setTagSaving(true);
-      setTagError(null);
-      try {
-        const { updated, error: saveError } = await saveTagRemovals(
-          selectedDecks.map((deck) => ({ id: deck.id, label: deck.name, tags: deck.tags })),
-          removing,
-          (id, tags) => patchDeck(id, { tags }),
-        );
-        if (updated.length > 0) {
-          const byId = new Map(updated.map((deck) => [deck.id, deck]));
-          const apply = (list: Deck[] | null) =>
-            list === null ? list : list.map((deck) => byId.get(deck.id) ?? deck);
-          setDecks(apply);
-          decksRef.current = apply(decksRef.current);
-        }
-        if (saveError) {
-          setTagError(saveError);
-        } else {
-          setTagAction(null);
+          setTagsOpen(false);
         }
       } finally {
         setTagSaving(false);
@@ -421,13 +391,7 @@ export default function DecksScreen() {
             />
           ) : null}
           {mode === 'list' ? (
-            <ListActionBar
-              enabled={hasSelection}
-              deleteLabel="Borrar mazos"
-              onDelete={openDelete}
-              onAddTags={() => openTags('add')}
-              onRemoveTags={() => openTags('remove')}
-            />
+            <ListActionBar enabled={hasSelection} onDelete={openDelete} onTags={openTags} />
           ) : null}
           <ConfirmDeleteDialog
             visible={deleteOpen && mode === 'list'}
@@ -439,19 +403,13 @@ export default function DecksScreen() {
             onConfirm={() => void confirmDelete()}
           />
           <TagAssignScreen
-            visible={tagAction != null && mode === 'list'}
-            mode={tagAction ?? 'add'}
-            hint={
-              tagAction === 'remove'
-                ? 'Se quitarán de los mazos seleccionados.'
-                : 'Se añadirán a los mazos seleccionados.'
-            }
-            extraTags={selectedDeckTags}
-            maxTags={MAX_DECK_TAGS}
+            visible={tagsOpen && mode === 'list'}
+            hint="Las etiquetas activas están en los mazos seleccionados. Al guardar, las que actives se añadirán a todos y las que desactives se quitarán de todos."
+            assignedTags={selectedDeckTags}
             busy={tagSaving}
             error={tagError}
             onClose={closeTags}
-            onApply={(tags) => void (tagAction === 'remove' ? removeTags(tags) : applyTags(tags))}
+            onSave={(change) => void saveTags(change)}
           />
         </>
       )}

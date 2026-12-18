@@ -11,47 +11,40 @@ import { ThemedView } from '@/components/themed-view';
 import { HeaderBackIconSize, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { listTags } from '@/services/tags';
-import { MAX_TAGS } from '@/utils/assign-tags';
+import type { TagAssignChange } from '@/utils/assign-tags';
 import { filterTagNames, tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
-type TagScreenMode = 'add' | 'remove';
-
 interface TagAssignScreenProps {
   visible: boolean;
-  mode: TagScreenMode;
   hint: string;
-  extraTags?: readonly string[];
-  maxTags?: number;
+  assignedTags?: readonly string[];
   busy: boolean;
   error: string | null;
   onClose: () => void;
-  onApply: (tags: string[]) => void;
+  onSave: (change: TagAssignChange) => void;
 }
 
 export function TagAssignScreen({
   visible,
-  mode,
   hint,
-  extraTags = [],
-  maxTags = MAX_TAGS,
+  assignedTags = [],
   busy,
   error,
   onClose,
-  onApply,
+  onSave,
 }: TagAssignScreenProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const wasVisible = useRef(false);
+  const initialTags = useRef<string[]>([]);
   const [catalog, setCatalog] = useState<string[] | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
-  const removing = mode === 'remove';
   const catalogTags = useMemo(
-    () => filterTagNames([...(removing ? extraTags : [...(catalog ?? []), ...extraTags])], ''),
-    [catalog, extraTags, removing],
+    () => filterTagNames([...(catalog ?? []), ...assignedTags, ...selectedTags], ''),
+    [assignedTags, catalog, selectedTags],
   );
   const matchingTags = useMemo(() => filterTagNames(catalogTags, query), [catalogTags, query]);
   const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
@@ -69,11 +62,8 @@ export function TagAssignScreen({
       })),
     [selectedTagKeys, visibleTags],
   );
-  const emptyLabel = removing
-    ? catalogTags.length === 0
-      ? 'Ninguna etiqueta para quitar'
-      : 'Nada coincide con la búsqueda'
-    : catalog === null && catalogTags.length === 0
+  const emptyLabel =
+    catalog === null && catalogTags.length === 0
       ? 'Cargando etiquetas…'
       : catalogTags.length === 0
         ? 'No hay etiquetas'
@@ -90,15 +80,14 @@ export function TagAssignScreen({
 
   useEffect(() => {
     if (visible && !wasVisible.current) {
+      const initial = filterTagNames([...assignedTags], '');
+      initialTags.current = initial;
       setQuery('');
-      setSelectedTags([]);
-      setNotice(null);
-      if (!removing) {
-        void loadTags();
-      }
+      setSelectedTags(initial);
+      void loadTags();
     }
     wasVisible.current = visible;
-  }, [loadTags, removing, visible]);
+  }, [assignedTags, loadTags, visible]);
 
   const close = useCallback(() => {
     if (busy) {
@@ -117,24 +106,24 @@ export function TagAssignScreen({
         return;
       }
       const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
-      if (!removing && !alreadySelected && selectedTags.length >= maxTags) {
-        setNotice(`Puedes asignar como máximo ${maxTags} etiquetas.`);
-        return;
-      }
-      setNotice(null);
       setSelectedTags((current) =>
         alreadySelected ? current.filter((item) => tagKey(item) !== key) : [...current, tag],
       );
     },
-    [busy, maxTags, removing, selectedTags, visibleTags],
+    [busy, selectedTags, visibleTags],
   );
 
-  const apply = useCallback(() => {
-    if (busy || selectedTags.length === 0) {
+  const save = useCallback(() => {
+    if (busy) {
       return;
     }
-    onApply(selectedTags);
-  }, [busy, onApply, selectedTags]);
+    const initialKeys = new Set(initialTags.current.map(tagKey));
+    const selectedKeys = new Set(selectedTags.map(tagKey));
+    onSave({
+      adding: selectedTags.filter((tag) => !initialKeys.has(tagKey(tag))),
+      removing: initialTags.current.filter((tag) => !selectedKeys.has(tagKey(tag))),
+    });
+  }, [busy, onSave, selectedTags]);
 
   return (
     <Modal
@@ -156,10 +145,10 @@ export function TagAssignScreen({
             <ArrowLeftIcon color={theme.text} size={HeaderBackIconSize} />
           </Pressable>
           <ThemedText accessibilityRole="header" numberOfLines={1} style={styles.title}>
-            {removing ? 'Quitar etiquetas' : 'Añadir etiquetas'}
+            Etiquetas
           </ThemedText>
         </View>
-        <View style={[styles.body, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
+        <View style={styles.body}>
           <ThemedText type="small" themeColor="textSecondary">
             {hint}
           </ThemedText>
@@ -175,18 +164,15 @@ export function TagAssignScreen({
             chips={chips}
             Icon={TagIcon}
             emptyLabel={emptyLabel}
-            error={chips.length === 0 && !removing ? catalogError : null}
+            error={chips.length === 0 ? catalogError : null}
             onPress={toggleTag}
             onRetry={() => void loadTags()}
           />
-          {notice ? <ThemedText themeColor="danger">{notice}</ThemedText> : null}
           {error ? <ThemedText themeColor="danger">{error}</ThemedText> : null}
-          <PrimaryButton
-            label={removing ? 'Quitar' : 'Añadir'}
-            loading={busy}
-            disabled={selectedTags.length === 0}
-            onPress={apply}
-          />
+        </View>
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, Spacing.three) }]}>
+          <PrimaryButton label="Guardar" loading={busy} onPress={save} />
+          <PrimaryButton label="Volver" variant="secondary" disabled={busy} onPress={close} />
         </View>
       </ThemedView>
     </Modal>
@@ -224,10 +210,19 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+    minHeight: 0,
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
     paddingHorizontal: Spacing.three,
     gap: Spacing.three,
+  },
+  footer: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
   },
 });

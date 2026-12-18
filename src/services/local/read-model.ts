@@ -14,7 +14,6 @@ SELECT
   d.flashcard_order,
   d.created_at,
   d.updated_at,
-  d.last_time_studied_at,
   (SELECT COUNT(*) FROM deck_flashcards df WHERE df.deck_id = d.id) AS card_count
 FROM decks d
 `;

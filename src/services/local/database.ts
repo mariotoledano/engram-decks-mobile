@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS deck_flashcards (
 
 CREATE INDEX IF NOT EXISTS idx_deck_flashcards_card ON deck_flashcards (flashcard_id);
 CREATE INDEX IF NOT EXISTS idx_deck_flashcards_deck ON deck_flashcards (deck_id);
+
+CREATE TABLE IF NOT EXISTS deck_usage (
+  scope TEXT NOT NULL,
+  deck_id TEXT NOT NULL,
+  used_at TEXT NOT NULL,
+  PRIMARY KEY (scope, deck_id)
+);
 `;
 
 let opening: Promise<SQLiteDatabase> | null = null;

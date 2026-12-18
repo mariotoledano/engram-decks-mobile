@@ -1,11 +1,12 @@
 import 'react-native-gesture-handler';
 
 import { NavigationBar } from 'expo-navigation-bar';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,24 +15,38 @@ import { HomeBackLink } from '@/components/home-back-link';
 import { ScreenHeader } from '@/components/screen-header';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { hydrateAppearance } from '@/services/appearance';
+import { hydrateCardDisplay } from '@/services/card-display';
 import { hydrateDataMode } from '@/services/data-mode';
 import { discardPersistedFreeStudyDecks } from '@/services/free-study-cache';
 
 SplashScreen.preventAutoHideAsync();
 
+const WEB_DOCUMENT_TITLE = 'Engram Decks';
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(theme.background);
-  }, [theme.background]);
+    if (Platform.OS === 'web') {
+      document.documentElement.style.colorScheme = colorScheme;
+      document.title = WEB_DOCUMENT_TITLE;
+    }
+  }, [colorScheme, pathname, theme.background]);
 
   useEffect(() => {
     let active = true;
-    void Promise.all([hydrateDataMode(), discardPersistedFreeStudyDecks()]).finally(() => {
+    void Promise.all([
+      hydrateDataMode(),
+      hydrateAppearance(),
+      hydrateCardDisplay(),
+      discardPersistedFreeStudyDecks(),
+    ]).finally(() => {
       if (!active) {
         return;
       }
@@ -49,7 +64,8 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: theme.background }]}>
-      <NavigationBar style="auto" />
+      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      <NavigationBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <View style={[styles.root, { backgroundColor: theme.background }]}>
           <Stack
@@ -66,6 +82,14 @@ export default function RootLayout() {
               name="settings"
               options={{
                 title: 'Configuración',
+                headerBackVisible: false,
+                headerLeft: () => <BackLink />,
+              }}
+            />
+            <Stack.Screen
+              name="user"
+              options={{
+                title: 'Usuario',
                 headerBackVisible: false,
                 headerLeft: () => <BackLink />,
               }}
@@ -113,7 +137,7 @@ export default function RootLayout() {
             <Stack.Screen
               name="cards/filters"
               options={{
-                title: 'Filtros',
+                title: 'Filtrar por etiquetas y mazos',
                 headerBackVisible: false,
                 headerLeft: () => <BackLink />,
               }}
@@ -159,6 +183,14 @@ export default function RootLayout() {
               }}
             />
             <Stack.Screen name="study/free" options={{ title: '' }} />
+            <Stack.Screen
+              name="study/save-free"
+              options={{
+                title: 'Guardar estudio libre',
+                headerBackVisible: false,
+                headerLeft: () => <BackLink />,
+              }}
+            />
             <Stack.Screen name="study/[deckId]" options={{ title: '' }} />
           </Stack>
           <View

@@ -1,4 +1,4 @@
-import { router, useNavigation } from 'expo-router';
+import { router, useNavigation, type Href } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 
@@ -8,6 +8,7 @@ import { LoadingView } from '@/components/loading-view';
 import { StudySession } from '@/components/study-session';
 import { ThemedView } from '@/components/themed-view';
 import { loadFreeStudyDeck } from '@/services/free-study-cache';
+import { stageFreeStudySave } from '@/services/free-study-save';
 import type { Flashcard } from '@/types/api';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
@@ -71,7 +72,15 @@ export default function FreeStudySessionScreen() {
       ) : error && cards === null ? (
         <ErrorView message={error} onRetry={() => void loadCards()} />
       ) : cards ? (
-        <StudySession cards={cards} deckName="Estudio libre" emptyMessage="Este mazo no tiene tarjetas" />
+        <StudySession
+          cards={cards}
+          deckName="Estudio libre"
+          emptyMessage="Este mazo no tiene tarjetas"
+          onSaveDeck={(sessionCards) => {
+            stageFreeStudySave(sessionCards);
+            router.push('/study/save-free' as Href);
+          }}
+        />
       ) : null}
     </ThemedView>
   );

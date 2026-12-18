@@ -12,7 +12,7 @@ This is the default. The first time, if the phone has no library, the app create
 
 In Settings, on the Local tab, each library is a JSON file. Create, Import, and Export work on that copy. Changes you make locally do not change the server, and the reverse is also true.
 
-Studying a deck does not update the last-studied date. Home does not reorder Recents after a session.
+Studying a deck stores on the phone when it was opened. That time is not written into the library JSON. Back on Home, Recents puts that deck first.
 
 ## APK for a manual install
 

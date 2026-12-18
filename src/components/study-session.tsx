@@ -16,9 +16,10 @@ interface StudySessionProps {
   cards: Flashcard[];
   deckName: string;
   emptyMessage: string;
+  onSaveDeck?: (cards: Flashcard[]) => void;
 }
 
-export function StudySession({ cards, deckName, emptyMessage }: StudySessionProps) {
+export function StudySession({ cards, deckName, emptyMessage, onSaveDeck }: StudySessionProps) {
   const theme = useTheme();
   const countRef = useRef(cards.length);
   const sourceRef = useRef(cards);
@@ -71,7 +72,13 @@ export function StudySession({ cards, deckName, emptyMessage }: StudySessionProp
     <ThemedView style={styles.screen}>
       {finished ? (
         <View style={styles.stage}>
-          <StudyFinishedCard deckName={deckName} onRepeat={repeat} onBack={leave} onPrevious={goPrevious} />
+          <StudyFinishedCard
+            deckName={deckName}
+            onRepeat={repeat}
+            onBack={leave}
+            onPrevious={goPrevious}
+            onSaveDeck={onSaveDeck ? () => onSaveDeck(sessionCards) : undefined}
+          />
         </View>
       ) : card ? (
         <>

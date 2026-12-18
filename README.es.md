@@ -12,7 +12,7 @@ Es el modo por defecto. La primera vez, si el teléfono no tiene biblioteca, se 
 
 En Configuración, pestaña Local, cada biblioteca es un archivo JSON. Crear, Importar y Exportar trabajan sobre esa copia. Lo que hagas en local no cambia el servidor, y al revés.
 
-Estudiar un mazo no actualiza la fecha de último estudio. Inicio no reordena Recientes después de una sesión.
+Estudiar un mazo guarda en el teléfono cuándo se abrió. Esa hora no se escribe en el JSON de la biblioteca. Al volver a Inicio, Recientes pone ese mazo el primero.
 
 ## APK para instalar a mano
 

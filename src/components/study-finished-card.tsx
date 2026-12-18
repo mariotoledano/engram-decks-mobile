@@ -16,9 +16,10 @@ interface StudyFinishedCardProps {
   onRepeat: () => void;
   onBack: () => void;
   onPrevious: () => void;
+  onSaveDeck?: () => void;
 }
 
-export function StudyFinishedCard({ deckName, onRepeat, onBack, onPrevious }: StudyFinishedCardProps) {
+export function StudyFinishedCard({ deckName, onRepeat, onBack, onPrevious, onSaveDeck }: StudyFinishedCardProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const translateX = useSharedValue(0);
@@ -99,6 +100,7 @@ export function StudyFinishedCard({ deckName, onRepeat, onBack, onPrevious }: St
       </GestureDetector>
       <View style={styles.actions}>
         <PrimaryButton label="Repetir" onPress={onRepeat} />
+        {onSaveDeck ? <PrimaryButton label="Guardar mazo" variant="secondary" onPress={onSaveDeck} /> : null}
         <PrimaryButton label="Listo" variant="secondary" onPress={onBack} />
       </View>
     </Animated.View>

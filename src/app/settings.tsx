@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -11,58 +12,66 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { CheckIcon } from '@/components/icons';
+import { IconButton } from '@/components/icon-button';
+import { CopyIcon, DownloadIcon, EditSheetIcon, PlugIcon, ShareIcon, TrashIcon } from '@/components/icons';
+import { ConfirmDeleteDialog } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
+import { selectedLift } from '@/components/selection-chrome';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { dataModeLabel, getDataMode, setDataMode, type DataMode } from '@/services/data-mode';
+import { getDataMode, setDataMode } from '@/services/data-mode';
 import { libraryIdFromName } from '@/services/local/library-format';
 import {
+  forgetServerUrl,
   getApiBaseUrl,
   getSavedServerUrl,
+  listServerHistory,
   normalizeServerUrl,
   probeServer,
   saveServerUrl,
 } from '@/services/server-url';
 import { downloadServerLibrary } from '@/services/library-download';
 import {
+  copyLibrary,
   createLibrary,
-  exportActiveLibrary,
+  deleteLibrary,
+  exportLibrary,
   getActiveLibraryId,
   importLibrary,
   isPickerCancel,
   listLibraryIds,
+  renameLibrary,
   selectLibrary,
 } from '@/services/local/library-sync';
 
-const OPTIONS: { id: DataMode; label: string }[] = [
-  { id: 'local', label: 'Local' },
-  { id: 'remote', label: 'Servidor' },
-];
+type Dialog = 'server' | 'create' | 'edit' | null;
 
 export default function SettingsScreen() {
   const theme = useTheme();
   const [mode, setMode] = useState(getDataMode);
-  const [panel, setPanel] = useState<DataMode>(getDataMode);
+  const [savedUrl, setSavedUrl] = useState(getSavedServerUrl);
+  const [selectServerOnConnect, setSelectServerOnConnect] = useState(false);
   const [serverInput, setServerInput] = useState(() => getSavedServerUrl() ?? getApiBaseUrl() ?? '');
+  const [serverHistory, setServerHistory] = useState<string[]>(() => listServerHistory());
   const [libraries, setLibraries] = useState<string[]>([]);
   const [activeLibrary, setActiveLibrary] = useState<string | null>(null);
   const [libraryName, setLibraryName] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
 
   const refreshLibraries = useCallback(() => {
-    if (getDataMode() !== 'local') {
-      setLibraries([]);
-      setActiveLibrary(null);
-      return;
-    }
     setLibraries(listLibraryIds());
     setActiveLibrary(getActiveLibraryId());
+    setMode(getDataMode());
+    setSavedUrl(getSavedServerUrl());
+    setServerHistory(listServerHistory());
   }, []);
 
   useFocusEffect(
@@ -71,23 +80,25 @@ export default function SettingsScreen() {
     }, [refreshLibraries]),
   );
 
-  const run = (key: string, task: () => Promise<unknown>) => {
+  const run = (key: string, task: () => Promise<unknown>, inDialog = false) => {
     if (busyRef.current) {
       return;
     }
     busyRef.current = key;
     setBusy(key);
     setError(null);
-    setNotice(null);
+    setDialogError(null);
     void task()
-      .then((result) => {
-        setNotice(typeof result === 'string' ? result : null);
-      })
       .catch((caught: unknown) => {
         if (isPickerCancel(caught)) {
           return;
         }
-        setError(caught instanceof Error ? caught.message : 'No se pudo completar la acción.');
+        const message = caught instanceof Error ? caught.message : 'No se pudo completar la acción.';
+        if (inDialog) {
+          setDialogError(message);
+          return;
+        }
+        setError(message);
       })
       .finally(() => {
         busyRef.current = null;
@@ -96,73 +107,98 @@ export default function SettingsScreen() {
       });
   };
 
-  const choose = (next: DataMode) => {
-    if (busyRef.current || next === panel) {
+  const ensureLocal = async () => {
+    if (getDataMode() === 'local') {
       return;
     }
-    if (next === 'remote') {
-      setError(null);
-      setNotice(null);
-      setPanel('remote');
-      setServerInput(getSavedServerUrl() ?? getApiBaseUrl() ?? '');
-      return;
-    }
-    setError(null);
-    setNotice(null);
-    setPanel('local');
-    if (mode === 'local') {
-      return;
-    }
+    await setDataMode('local');
     setMode('local');
-    run('mode', async () => {
-      try {
-        await setDataMode('local');
-      } catch (caught) {
-        const current = getDataMode();
-        setMode(current);
-        setPanel(current);
-        throw caught;
-      }
+  };
+
+  const chooseLocalLibrary = (id: string) => {
+    if (mode === 'local' && id === activeLibrary) {
+      return;
+    }
+    run(`library:${id}`, async () => {
+      await ensureLocal();
+      await selectLibrary(id);
     });
   };
 
-  const connect = () => {
-    run('connect', async () => {
-      const normalized = normalizeServerUrl(serverInput);
-      if (!normalized.ok) {
-        throw new Error(normalized.message);
-      }
-      await probeServer(normalized.url);
-      await saveServerUrl(normalized.url);
-      try {
-        await setDataMode('remote');
-      } catch (caught) {
-        const current = getDataMode();
-        setMode(current);
-        setPanel(current);
-        throw caught;
-      }
-      setMode('remote');
-      setPanel('remote');
-      setServerInput(normalized.url);
-      return `Conectado a ${normalized.url}.`;
-    });
+  const openServer = (selectOnConnect: boolean) => {
+    if (busyRef.current) {
+      return;
+    }
+    setDialogError(null);
+    setSelectServerOnConnect(selectOnConnect);
+    setServerInput(getSavedServerUrl() ?? getApiBaseUrl() ?? '');
+    setServerHistory(listServerHistory());
+    setDialog('server');
+  };
+
+  const openCreate = () => {
+    if (busyRef.current) {
+      return;
+    }
+    setDialogError(null);
+    setLibraryName('');
+    setEditingId(null);
+    setDialog('create');
+  };
+
+  const openEdit = (id: string) => {
+    if (busyRef.current) {
+      return;
+    }
+    setDialogError(null);
+    setEditingId(id);
+    setLibraryName(id);
+    setDialog('edit');
+  };
+
+  const closeDialog = () => {
+    if (busyRef.current) {
+      return;
+    }
+    setDialog(null);
+    setDialogError(null);
+    setEditingId(null);
+  };
+
+  const connectTo = (raw: string, inDialog: boolean, selectServer: boolean) => {
+    run(
+      'connect',
+      async () => {
+        const normalized = normalizeServerUrl(raw);
+        if (!normalized.ok) {
+          throw new Error(normalized.message);
+        }
+        await probeServer(normalized.url);
+        await saveServerUrl(normalized.url);
+        setSavedUrl(normalized.url);
+        setServerInput(normalized.url);
+        if (selectServer) {
+          try {
+            await setDataMode('remote');
+          } catch (caught) {
+            setMode(getDataMode());
+            throw caught;
+          }
+          setMode('remote');
+        } else if (getDataMode() === 'remote') {
+          await setDataMode('local');
+          setMode('local');
+        }
+        setDialog(null);
+      },
+      inDialog,
+    );
   };
 
   const fileId = libraryIdFromName(libraryName);
-
-  const create = () => {
-    if (fileId.length === 0) {
-      return;
-    }
-    run('create', async () => {
-      const id = await createLibrary(libraryName);
-      setLibraryName('');
-      return `Biblioteca ${id} creada.`;
-    });
-  };
   const working = busy !== null;
-  const activeUrl = mode === 'remote' ? getSavedServerUrl() : null;
+  const usingServer = mode === 'remote';
+  const serverConnected = savedUrl != null;
 
   return (
     <ScrollView
@@ -170,269 +206,406 @@ export default function SettingsScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets>
-      <View style={styles.section}>
-        <View style={styles.copy}>
-          <ThemedText type="heading">Origen de los datos</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Local y servidor no se mezclan. Cambiar de uno a otro no copia mazos ni tarjetas.
-          </ThemedText>
-        </View>
-        <View
-          accessibilityRole="tablist"
-          style={[styles.segment, { backgroundColor: theme.backgroundElement, borderColor: theme.line }]}>
-          {OPTIONS.map((option) => {
-            const selected = panel === option.id;
-            return (
-              <Pressable
-                key={option.id}
-                accessibilityRole="tab"
-                accessibilityState={{ selected, disabled: working }}
+      {error && pendingDelete == null && dialog == null ? <FeedbackBanner message={error} /> : null}
+
+      <View style={styles.block}>
+        <ThemedText type="heading">Bibliotecas</ThemedText>
+        <LibraryCard
+          title="Servidor Engram Decks"
+          subtitle="Datos del servidor"
+          selected={usingServer}
+          busy={busy === 'connect'}
+          disabled={working}
+          onPress={() => {
+            if (usingServer) {
+              return;
+            }
+            if (!serverConnected || savedUrl == null) {
+              openServer(true);
+              return;
+            }
+            connectTo(savedUrl, false, true);
+          }}>
+          <IconButton
+            icon={DownloadIcon}
+            accessibilityLabel="Descargar biblioteca del servidor"
+            disabled={working || savedUrl == null}
+            onPress={() => {
+              if (savedUrl == null) {
+                return;
+              }
+              run('download', async () => {
+                await downloadServerLibrary(savedUrl);
+              });
+            }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={serverConnected ? 'Conectado' : 'Conectar'}
+            disabled={working}
+            onPress={() => openServer(false)}
+            style={({ pressed }) => [
+              styles.plug,
+              {
+                borderColor: theme.line,
+                backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
+              },
+              Platform.OS === 'web' ? styles.webPressable : null,
+            ]}>
+            {busy === 'connect' ? (
+              <ActivityIndicator color={theme.accent} size="small" />
+            ) : (
+              <PlugIcon color={serverConnected ? theme.moss : theme.danger} connected={serverConnected} size={18} />
+            )}
+            <ThemedText type="smallBold" style={{ color: serverConnected ? theme.moss : theme.text }}>
+              {serverConnected ? 'Conectado' : 'Conectar'}
+            </ThemedText>
+          </Pressable>
+        </LibraryCard>
+
+        {libraries.map((id) => {
+          const selected = !usingServer && id === activeLibrary;
+          return (
+            <LibraryCard
+              key={id}
+              title={id}
+              subtitle="En este dispositivo"
+              selected={selected}
+              busy={busy === `library:${id}`}
+              disabled={working}
+              onPress={() => chooseLocalLibrary(id)}>
+              <IconButton
+                icon={ShareIcon}
+                accessibilityLabel={`Compartir ${id}`}
                 disabled={working}
-                onPress={() => choose(option.id)}
-                style={({ pressed }) => [
-                  styles.segmentItem,
-                  {
-                    backgroundColor: selected
-                      ? pressed
-                        ? theme.accentPressed
-                        : theme.accent
-                      : pressed
-                        ? theme.backgroundSelected
-                        : 'transparent',
-                  },
-                  Platform.OS === 'web' ? styles.webPressable : null,
-                ]}>
-                <ThemedText style={{ color: selected ? theme.onAccent : theme.text, fontWeight: '600' }}>
-                  {option.label}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-        <View style={styles.status}>
-          {busy === 'mode' ? (
-            <ActivityIndicator color={theme.moss} size="small" />
-          ) : (
-            <View style={[styles.dot, { backgroundColor: theme.moss }]} />
-          )}
-          <ThemedText type="small" numberOfLines={1} ellipsizeMode="middle" style={styles.statusText}>
-            En uso: {activeUrl ?? dataModeLabel(mode)}
-          </ThemedText>
-        </View>
-        {panel === 'remote' && mode !== 'remote' ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            Sigues en local hasta que la conexión funcione.
-          </ThemedText>
-        ) : null}
+                onPress={() => {
+                  run(`share:${id}`, async () => {
+                    await exportLibrary(id);
+                  });
+                }}
+              />
+              <IconButton
+                icon={CopyIcon}
+                accessibilityLabel={`Copiar ${id}`}
+                disabled={working}
+                onPress={() => {
+                  run(`copy:${id}`, async () => {
+                    await copyLibrary(id);
+                  });
+                }}
+              />
+              <IconButton
+                icon={EditSheetIcon}
+                accessibilityLabel={`Editar ${id}`}
+                disabled={working}
+                onPress={() => openEdit(id)}
+              />
+              <IconButton
+                icon={TrashIcon}
+                accessibilityLabel={`Borrar ${id}`}
+                disabled={working}
+                onPress={() => setPendingDelete(id)}
+              />
+            </LibraryCard>
+          );
+        })}
       </View>
 
-      <FeedbackBanner notice={notice} error={error} />
+      <View style={styles.actions}>
+        <PrimaryButton label="Nueva biblioteca" disabled={working} onPress={openCreate} />
+        <PrimaryButton
+          label="Importar biblioteca"
+          variant="secondary"
+          loading={busy === 'import'}
+          disabled={working}
+          onPress={() => {
+            run('import', async () => {
+              await ensureLocal();
+              await importLibrary();
+            });
+          }}
+        />
+      </View>
 
-      {panel === 'remote' ? (
-        <>
-          <View style={styles.section}>
-            <View style={styles.copy}>
-              <ThemedText type="heading">Servidor</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                La dirección que imprime el backend al arrancar. Misma Wi-Fi. Si omites el puerto, se usa el 8080.
-              </ThemedText>
-            </View>
-            <SettingsCard>
-              <View style={styles.cardBody}>
-                <SettingsField
-                  value={serverInput}
-                  onChangeText={setServerInput}
-                  placeholder="192.168.1.20"
-                  accessibilityLabel="Dirección del servidor"
-                  keyboardType="url"
-                  editable={!working}
-                  onSubmitEditing={connect}
-                />
-                <PrimaryButton
-                  label="Conectar"
-                  loading={busy === 'connect'}
-                  disabled={working || serverInput.trim().length === 0}
-                  onPress={connect}
-                />
-              </View>
-            </SettingsCard>
-          </View>
-
-          <View style={styles.section}>
-            <View style={styles.copy}>
-              <ThemedText type="heading">Copia</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Guarda el archivo del servidor para importarlo después. No cambia la biblioteca local.
-              </ThemedText>
-            </View>
-            <SettingsCard>
-              <View style={styles.cardBody}>
-                <PrimaryButton
-                  label="Descargar biblioteca"
-                  variant="secondary"
-                  loading={busy === 'download'}
-                  disabled={working || serverInput.trim().length === 0}
+      <FormDialog
+        visible={dialog === 'server'}
+        title="Conectar al servidor"
+        busy={busy === 'connect'}
+        error={dialogError}
+        onClose={closeDialog}
+        primaryLabel="Conectar"
+        primaryDisabled={serverInput.trim().length === 0}
+        onPrimary={() => connectTo(serverInput, true, selectServerOnConnect)}>
+        <ThemedText type="small" themeColor="textSecondary">
+          La dirección que imprime el backend al arrancar. Misma Wi-Fi. Si omites el puerto, se usa el 8080.
+        </ThemedText>
+        <SettingsField
+          value={serverInput}
+          onChangeText={setServerInput}
+          placeholder="192.168.1.20"
+          accessibilityLabel="Dirección del servidor"
+          keyboardType="url"
+          editable={busy !== 'connect'}
+          onSubmitEditing={() => connectTo(serverInput, true, selectServerOnConnect)}
+        />
+        {serverHistory.length > 0 ? (
+          <View style={styles.history}>
+            <ThemedText type="smallBold" themeColor="textSecondary">
+              Direcciones anteriores
+            </ThemedText>
+            {serverHistory.map((url) => (
+              <View key={url} style={[styles.historyRow, { borderColor: theme.line }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Usar ${url}`}
+                  disabled={busy === 'connect'}
+                  onPress={() => setServerInput(url)}
+                  style={({ pressed }) => [
+                    styles.historyMain,
+                    pressed ? { backgroundColor: theme.backgroundSelected } : null,
+                    Platform.OS === 'web' ? styles.webPressable : null,
+                  ]}>
+                  <ThemedText numberOfLines={1} ellipsizeMode="middle">
+                    {url}
+                  </ThemedText>
+                </Pressable>
+                <IconButton
+                  icon={TrashIcon}
+                  accessibilityLabel={`Borrar ${url}`}
+                  disabled={busy === 'connect'}
                   onPress={() => {
-                    run('download', async () => {
-                      const filename = await downloadServerLibrary(serverInput);
-                      return `Archivo ${filename} listo.`;
-                    });
+                    void forgetServerUrl(url).then(() => setServerHistory(listServerHistory()));
                   }}
                 />
               </View>
-            </SettingsCard>
+            ))}
           </View>
-        </>
-      ) : (
-        <>
-          <View style={styles.section}>
-            <View style={styles.copy}>
-              <ThemedText type="heading">Bibliotecas</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                La marcada es la que se abre al estudiar.
-              </ThemedText>
-            </View>
-            <SettingsCard>
-              {libraries.length === 0 ? (
-                <View style={styles.cardBody}>
-                  <ThemedText themeColor="textSecondary">No hay bibliotecas en este dispositivo.</ThemedText>
-                </View>
-              ) : (
-                libraries.map((id, index) => {
-                  const selected = id === activeLibrary;
-                  const rowBusy = busy === `library:${id}`;
-                  return (
-                    <View key={id}>
-                      {index > 0 ? <View style={[styles.rule, { backgroundColor: theme.line }]} /> : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={selected ? `${id}, biblioteca activa` : id}
-                        accessibilityState={{ selected, disabled: working }}
-                        disabled={working}
-                        onPress={() => {
-                          if (selected) {
-                            return;
-                          }
-                          run(`library:${id}`, async () => {
-                            await selectLibrary(id);
-                            return `Biblioteca ${id} activa.`;
-                          });
-                        }}
-                        style={({ pressed }) => [
-                          styles.library,
-                          {
-                            backgroundColor:
-                              selected || pressed ? theme.backgroundSelected : theme.backgroundElement,
-                          },
-                          Platform.OS === 'web' ? styles.webPressable : null,
-                        ]}>
-                        <ThemedText numberOfLines={1} style={styles.libraryName}>
-                          {id}
-                        </ThemedText>
-                        {rowBusy ? (
-                          <ActivityIndicator color={theme.accent} size="small" />
-                        ) : selected ? (
-                          <CheckIcon color={theme.accent} size={18} />
-                        ) : null}
-                      </Pressable>
-                    </View>
-                  );
-                })
-              )}
-            </SettingsCard>
-          </View>
+        ) : null}
+      </FormDialog>
 
-          <View style={styles.section}>
-            <View style={styles.copy}>
-              <ThemedText type="heading">Archivo</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {Platform.OS === 'web'
-                  ? 'En el navegador, importa otra vez un archivo si quieres guardar los cambios en él.'
-                  : 'El archivo incluye el nombre, los mazos y las tarjetas.'}
-              </ThemedText>
-            </View>
-            <SettingsCard>
-              <View style={styles.cardBody}>
-                <SettingsField
-                  value={libraryName}
-                  onChangeText={setLibraryName}
-                  placeholder="Nombre de la biblioteca"
-                  accessibilityLabel="Nombre de la biblioteca"
-                  editable={!working}
-                  onSubmitEditing={create}
-                />
-                {fileId.length > 0 ? (
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Archivo: {fileId}.json
-                  </ThemedText>
-                ) : null}
-                <PrimaryButton
-                  label="Crear biblioteca"
-                  loading={busy === 'create'}
-                  disabled={working || fileId.length === 0}
-                  onPress={create}
-                />
-                <View style={[styles.actions, styles.actionsSplit, { borderTopColor: theme.line }]}>
-                  <View style={styles.action}>
-                    <PrimaryButton
-                      label="Importar"
-                      variant="secondary"
-                      loading={busy === 'import'}
-                      disabled={working}
-                      onPress={() => {
-                        run('import', async () => {
-                          const id = await importLibrary();
-                          return `Biblioteca ${id} importada.`;
-                        });
-                      }}
-                    />
-                  </View>
-                  <View style={styles.action}>
-                    <PrimaryButton
-                      label="Exportar"
-                      variant="secondary"
-                      loading={busy === 'export'}
-                      disabled={working || activeLibrary == null}
-                      onPress={() => {
-                        run('export', async () => {
-                          await exportActiveLibrary();
-                          return 'Biblioteca exportada.';
-                        });
-                      }}
-                    />
-                  </View>
-                </View>
-              </View>
-            </SettingsCard>
-          </View>
-        </>
-      )}
+      <FormDialog
+        visible={dialog === 'create' || dialog === 'edit'}
+        title={dialog === 'edit' ? 'Editar biblioteca' : 'Nueva biblioteca'}
+        busy={busy === 'create' || busy === 'edit'}
+        error={dialogError}
+        onClose={closeDialog}
+        primaryLabel={dialog === 'edit' ? 'Guardar' : 'Crear'}
+        primaryDisabled={fileId.length === 0}
+        onPrimary={() => {
+          if (dialog === 'edit' && editingId != null) {
+            const currentId = editingId;
+            run(
+              'edit',
+              async () => {
+                await renameLibrary(currentId, libraryName);
+                setDialog(null);
+                setEditingId(null);
+              },
+              true,
+            );
+            return;
+          }
+          run(
+            'create',
+            async () => {
+              await ensureLocal();
+              await createLibrary(libraryName);
+              setLibraryName('');
+              setDialog(null);
+            },
+            true,
+          );
+        }}>
+        <SettingsField
+          value={libraryName}
+          onChangeText={setLibraryName}
+          placeholder="Nombre de la biblioteca"
+          accessibilityLabel="Nombre de la biblioteca"
+          editable={busy !== 'create' && busy !== 'edit'}
+          onSubmitEditing={() => {
+            if (fileId.length === 0) {
+              return;
+            }
+            if (dialog === 'edit' && editingId != null) {
+              const currentId = editingId;
+              run(
+                'edit',
+                async () => {
+                  await renameLibrary(currentId, libraryName);
+                  setDialog(null);
+                  setEditingId(null);
+                },
+                true,
+              );
+              return;
+            }
+            run(
+              'create',
+              async () => {
+                await ensureLocal();
+                await createLibrary(libraryName);
+                setLibraryName('');
+                setDialog(null);
+              },
+              true,
+            );
+          }}
+        />
+        {fileId.length > 0 ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            Archivo: {fileId}.json
+          </ThemedText>
+        ) : null}
+      </FormDialog>
+
+      <ConfirmDeleteDialog
+        visible={pendingDelete != null}
+        title="Borrar biblioteca"
+        message={
+          pendingDelete == null
+            ? ''
+            : `¿Seguro que quieres borrar «${pendingDelete}»? Se perderán sus mazos y tarjetas en este dispositivo.`
+        }
+        confirmLabel="Borrar"
+        busy={busy === 'delete'}
+        error={pendingDelete != null ? error : null}
+        onCancel={() => {
+          if (busy === 'delete') {
+            return;
+          }
+          setPendingDelete(null);
+          setError(null);
+        }}
+        onConfirm={() => {
+          if (pendingDelete == null) {
+            return;
+          }
+          const id = pendingDelete;
+          run('delete', async () => {
+            await deleteLibrary(id);
+            setPendingDelete(null);
+          });
+        }}
+      />
     </ScrollView>
   );
 }
 
-function FeedbackBanner({ notice, error }: { notice: string | null; error: string | null }) {
+function LibraryCard({
+  title,
+  subtitle,
+  selected,
+  busy,
+  disabled,
+  onPress,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  selected: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
   const theme = useTheme();
-  const message = error ?? notice;
-  if (message == null) {
-    return null;
-  }
-  const tone = error ? theme.danger : theme.moss;
 
   return (
-    <View style={[styles.feedback, { backgroundColor: theme.backgroundElement, borderColor: tone }]}>
-      <ThemedText themeColor={error ? 'danger' : 'text'}>{message}</ThemedText>
+    <View style={styles.entry}>
+      <ThemedView
+        type={selected ? 'backgroundSelected' : 'backgroundElement'}
+        style={[styles.library, selected ? selectedLift : null]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={selected ? `${title}, biblioteca en uso` : title}
+          accessibilityState={{ selected, disabled, busy }}
+          disabled={disabled}
+          onPress={onPress}
+          style={({ pressed }) => [
+            styles.libraryMain,
+            pressed && !disabled ? { opacity: 0.85 } : null,
+            Platform.OS === 'web' ? styles.webPressable : null,
+          ]}>
+          <View style={[styles.stripe, { backgroundColor: selected ? theme.accent : 'transparent' }]} />
+          <View style={styles.libraryCopy}>
+            <ThemedText numberOfLines={1} style={styles.libraryName}>
+              {title}
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} ellipsizeMode="middle">
+              {subtitle}
+            </ThemedText>
+          </View>
+          {busy ? <ActivityIndicator color={theme.accent} size="small" /> : null}
+        </Pressable>
+        <View style={styles.tools}>{children}</View>
+      </ThemedView>
     </View>
   );
 }
 
-function SettingsCard({ children }: { children: ReactNode }) {
+function FormDialog({
+  visible,
+  title,
+  busy,
+  error,
+  onClose,
+  primaryLabel,
+  primaryDisabled,
+  onPrimary,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  primaryLabel: string;
+  primaryDisabled: boolean;
+  onPrimary: () => void;
+  children: ReactNode;
+}) {
   const theme = useTheme();
 
   return (
-    <ThemedView type="backgroundElement" style={[styles.card, { borderColor: theme.line }]}>
-      {children}
-    </ThemedView>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => (busy ? undefined : onClose())}>
+      <View style={styles.modalRoot}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar"
+          disabled={busy}
+          onPress={onClose}
+          style={styles.backdrop}
+        />
+        <View style={[styles.dialog, { backgroundColor: theme.background, borderColor: theme.line }]}>
+          <ThemedText type="heading">{title}</ThemedText>
+          {children}
+          {error ? <ThemedText themeColor="danger">{error}</ThemedText> : null}
+          <View style={styles.dialogActions}>
+            <View style={styles.dialogAction}>
+              <PrimaryButton
+                label={primaryLabel}
+                loading={busy}
+                disabled={busy || primaryDisabled}
+                onPress={onPrimary}
+              />
+            </View>
+            <View style={styles.dialogAction}>
+              <PrimaryButton label="Volver" variant="secondary" disabled={busy} onPress={onClose} />
+            </View>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function FeedbackBanner({ message }: { message: string }) {
+  const theme = useTheme();
+
+  return (
+    <View style={[styles.feedback, { backgroundColor: theme.backgroundElement, borderColor: theme.danger }]}>
+      <ThemedText themeColor="danger">{message}</ThemedText>
+    </View>
   );
 }
 
@@ -505,65 +678,110 @@ const styles = StyleSheet.create({
     gap: Spacing.four,
     paddingBottom: Spacing.five,
   },
-  section: {
-    gap: Spacing.two,
+  block: {
+    gap: Spacing.three,
   },
-  copy: {
-    gap: Spacing.one,
+  entry: {
+    overflow: 'visible',
   },
-  segment: {
+  library: {
+    minHeight: 72,
     flexDirection: 'row',
-    borderWidth: 1,
+    alignItems: 'center',
     borderRadius: Spacing.three,
-    padding: Spacing.one,
-    gap: Spacing.one,
+    overflow: 'hidden',
   },
-  segmentItem: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.two,
-  },
-  status: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    minHeight: 20,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  statusText: {
+  libraryMain: {
     flex: 1,
     minWidth: 0,
+    minHeight: 72,
+    flexDirection: 'row',
+    alignItems: 'stretch',
   },
-  card: {
+  stripe: {
+    width: 4,
+  },
+  libraryCopy: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    gap: Spacing.half,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  libraryName: {
+    fontWeight: '600',
+  },
+  tools: {
+    flexDirection: 'row',
+    flexShrink: 0,
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingRight: Spacing.two,
+    paddingVertical: Spacing.two,
+  },
+  plug: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  actions: {
+    gap: Spacing.two,
+  },
+  history: {
+    gap: Spacing.two,
+  },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
     borderRadius: Spacing.three,
     overflow: 'hidden',
   },
-  cardBody: {
-    padding: Spacing.three,
-    gap: Spacing.three,
-  },
-  library: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    gap: Spacing.two,
-  },
-  libraryName: {
+  historyMain: {
     flex: 1,
     minWidth: 0,
-    fontWeight: '600',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+  },
+  feedback: {
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.three,
+  },
+  modalRoot: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: Spacing.three,
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(20, 18, 16, 0.45)',
+  },
+  dialog: {
+    zIndex: 1,
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    gap: Spacing.three,
+    maxHeight: '90%',
+  },
+  dialogActions: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  dialogAction: {
+    flex: 1,
   },
   input: {
     minHeight: 48,
@@ -576,27 +794,6 @@ const styles = StyleSheet.create({
       web: { outlineWidth: 0 },
       default: {},
     }),
-  },
-  rule: {
-    height: 1,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-  },
-  actionsSplit: {
-    borderTopWidth: 1,
-    paddingTop: Spacing.three,
-    marginTop: Spacing.one,
-  },
-  action: {
-    flex: 1,
-  },
-  feedback: {
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.three,
   },
   webPressable: {
     cursor: 'pointer',

@@ -26,7 +26,6 @@ export function starterLibrary(): LibrarySnapshot {
         ],
         createdAt: CREATED_AT,
         updatedAt: CREATED_AT,
-        lastTimeStudiedAt: null,
       },
       {
         id: '674a1b000000000000000002',
@@ -42,7 +41,6 @@ export function starterLibrary(): LibrarySnapshot {
         ],
         createdAt: CREATED_AT,
         updatedAt: CREATED_AT,
-        lastTimeStudiedAt: null,
       },
     ],
     cards: [

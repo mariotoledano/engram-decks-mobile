@@ -5,6 +5,7 @@ import {
   Pressable,
   RefreshControl,
   StyleSheet,
+  View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -12,7 +13,7 @@ import {
 import { DeckCard } from '@/components/deck-card';
 import { ErrorView } from '@/components/error-view';
 import { IconButton } from '@/components/icon-button';
-import { GearIcon } from '@/components/icons';
+import { GearIcon, UserIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
 import { ActionDialog } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
@@ -22,6 +23,7 @@ import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { getDataMode } from '@/services/data-mode';
+import { loadDeckUsage } from '@/services/deck-usage';
 import { listDecks } from '@/services/decks';
 import { clearFreeStudyDeck, loadFreeStudyDeck } from '@/services/free-study-cache';
 import type { Deck } from '@/types/api';
@@ -56,11 +58,13 @@ export default function HomeScreen() {
     }
 
     try {
-      const data = await listDecks();
+      const [data, usage] = await Promise.all([listDecks(), loadDeckUsage()]);
       if (request !== requestId.current || getDataMode() !== source) {
         return;
       }
-      const sorted = [...data].sort(compareDecksByRecentStudy);
+      const sorted = data
+        .map((deck) => ({ ...deck, lastTimeStudiedAt: usage.get(deck.id) }))
+        .sort(compareDecksByRecentStudy);
       decksRef.current = sorted;
       setDecks(sorted);
       setError(null);
@@ -80,11 +84,18 @@ export default function HomeScreen() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <IconButton
-          icon={GearIcon}
-          accessibilityLabel="Configuración"
-          onPress={() => router.push('/settings')}
-        />
+        <View style={styles.headerActions}>
+          <IconButton
+            icon={UserIcon}
+            accessibilityLabel="Usuario"
+            onPress={() => router.push('/user')}
+          />
+          <IconButton
+            icon={GearIcon}
+            accessibilityLabel="Configuración"
+            onPress={() => router.push('/settings')}
+          />
+        </View>
       ),
     });
   }, [navigation]);
@@ -213,6 +224,11 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   list: {
     width: '100%',
