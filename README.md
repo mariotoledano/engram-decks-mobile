@@ -8,7 +8,7 @@ On open, the data is on the phone. The backend is optional.
 
 ## Local mode
 
-This is the default. The first time, if the phone has no library, the app creates one called Starter with two decks (Saludos and Repaso) and six cards. You can study, create, and delete without a server.
+This is the default. The first time, if the phone has no library, the app creates Biblioteca Universidad in `biblioteca-mazos-universidad.json`, with eight university-level decks (philosophy, psychology, personal finance, health, history, microeconomics, cell biology, and constitutional law), each with at least 30 cards. Several decks use a cover image. You can study, create, and delete without a server.
 
 In Settings, on the Local tab, each library is a JSON file. Create, Import, and Export work on that copy. Changes you make locally do not change the server, and the reverse is also true.
 

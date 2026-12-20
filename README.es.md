@@ -8,7 +8,7 @@ Al abrirla, los datos están en el teléfono. El backend es opcional.
 
 ## Modo local
 
-Es el modo por defecto. La primera vez, si el teléfono no tiene biblioteca, se crea una llamada Starter con dos mazos (Saludos y Repaso) y seis tarjetas. Se puede estudiar, crear y borrar sin servidor.
+Es el modo por defecto. La primera vez, si el teléfono no tiene biblioteca, se crea Biblioteca Universidad, en el archivo `biblioteca-mazos-universidad.json`, con ocho mazos universitarios (filosofía, psicología, finanzas, salud, historia, microeconomía, biología celular y derecho constitucional), cada uno con al menos 30 tarjetas. Varios mazos llevan imagen de portada. Se puede estudiar, crear y borrar sin servidor.
 
 En Configuración, pestaña Local, cada biblioteca es un archivo JSON. Crear, Importar y Exportar trabajan sobre esa copia. Lo que hagas en local no cambia el servidor, y al revés.
 

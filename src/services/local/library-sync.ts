@@ -16,7 +16,14 @@ import {
 import { assertLibraryId, type LibraryCard, type LibraryDeck, type LibrarySnapshot } from '@/services/local/library-format';
 import { selectDeckIdMap } from '@/services/local/read-model';
 import { DEFAULT_COVER_COLOR, normalizeTags, parseStringArray } from '@/services/local/rows';
-import { DEVICE_LIBRARY_ID, STARTER_LIBRARY_ID, starterLibrary } from '@/services/local/starter-library';
+import {
+  DEVICE_LIBRARY_ID,
+  LEGACY_STARTER_LIBRARY_ID,
+  STARTER_LIBRARY_ID,
+  STARTER_LIBRARY_NAME,
+  shouldReplaceLegacyStarter,
+  starterLibrary,
+} from '@/services/local/starter-library';
 
 const ACTIVE_LIBRARY_KEY = 'engram.library-id';
 
@@ -55,10 +62,48 @@ export function listLibraryIds(): string[] {
   return listLibraries();
 }
 
-/** Opens SQLite, creates `starter` when the phone has no libraries, and loads the active one. */
+async function remapActiveLibraryId(fromId: string, toId: string): Promise<void> {
+  if (activeLibraryId === fromId) {
+    activeLibraryId = toId;
+  }
+  const stored = await AsyncStorage.getItem(ACTIVE_LIBRARY_KEY);
+  if (stored === fromId) {
+    await AsyncStorage.setItem(ACTIVE_LIBRARY_KEY, toId);
+  }
+}
+
+async function migrateDefaultUniversityLibrary(): Promise<void> {
+  if (isCompleteLibrary(LEGACY_STARTER_LIBRARY_ID)) {
+    const snapshot = await readLibrary(LEGACY_STARTER_LIBRARY_ID);
+    if (!isCompleteLibrary(STARTER_LIBRARY_ID)) {
+      await writeLibrary(
+        STARTER_LIBRARY_ID,
+        shouldReplaceLegacyStarter(snapshot)
+          ? starterLibrary()
+          : { ...snapshot, libraryName: STARTER_LIBRARY_NAME },
+      );
+    }
+    deleteLibraryFile(LEGACY_STARTER_LIBRARY_ID);
+    await remapActiveLibraryId(LEGACY_STARTER_LIBRARY_ID, STARTER_LIBRARY_ID);
+  }
+  if (!isCompleteLibrary(STARTER_LIBRARY_ID)) {
+    return;
+  }
+  const snapshot = await readLibrary(STARTER_LIBRARY_ID);
+  if (shouldReplaceLegacyStarter(snapshot)) {
+    await writeLibrary(STARTER_LIBRARY_ID, starterLibrary());
+    return;
+  }
+  if (snapshot.libraryName.trim() !== STARTER_LIBRARY_NAME) {
+    await writeLibrary(STARTER_LIBRARY_ID, { ...snapshot, libraryName: STARTER_LIBRARY_NAME });
+  }
+}
+
+/** Opens SQLite, creates the university library when the phone has none, and loads the active one. */
 export async function activateLocalLibrary(): Promise<void> {
   await getDatabase();
   await migrateLegacyLibraries();
+  await migrateDefaultUniversityLibrary();
   const ids = listLibraries();
   if (ids.length === 0) {
     let preferred = STARTER_LIBRARY_ID;
