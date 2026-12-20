@@ -1,22 +1,32 @@
-import { apiRequest } from '@/services/api-client';
-import type { CreateDeckRequest, Deck, UpdateDeckRequest } from '@/types/api';
+import { getDataMode } from '@/services/data-mode';
+import * as localDecks from '@/services/local/decks';
+import * as remoteDecks from '@/services/remote/decks';
+import type { CreateDeckRequest, Deck, PatchDeckRequest, UpdateDeckRequest } from '@/types/api';
+
+function decks() {
+  return getDataMode() === 'local' ? localDecks : remoteDecks;
+}
 
 export function listDecks(): Promise<Deck[]> {
-  return apiRequest<Deck[]>('/api/v1/decks');
+  return decks().listDecks();
 }
 
 export function getDeck(id: string): Promise<Deck> {
-  return apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`);
+  return decks().getDeck(id);
 }
 
 export function createDeck(body: CreateDeckRequest): Promise<Deck> {
-  return apiRequest<Deck>('/api/v1/decks', { method: 'POST', body });
+  return decks().createDeck(body);
 }
 
 export function updateDeck(id: string, body: UpdateDeckRequest): Promise<Deck> {
-  return apiRequest<Deck>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'PUT', body });
+  return decks().updateDeck(id, body);
+}
+
+export function patchDeck(id: string, body: PatchDeckRequest): Promise<Deck> {
+  return decks().patchDeck(id, body);
 }
 
 export function deleteDeck(id: string): Promise<void> {
-  return apiRequest<void>(`/api/v1/decks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return decks().deleteDeck(id);
 }

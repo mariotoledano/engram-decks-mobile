@@ -1,10 +1,20 @@
+export type DeckCoverType = 'COLOR' | 'IMAGE';
+
+export interface DeckCover {
+  type: DeckCoverType;
+  value: string;
+}
+
 export interface Deck {
   id: string;
   name: string;
   description?: string;
   tags?: string[];
+  cover?: DeckCover;
   createdAt?: string;
   updatedAt?: string;
+  lastTimeStudiedAt?: string;
+  cardCount?: number;
 }
 
 export interface Flashcard {
@@ -15,24 +25,33 @@ export interface Flashcard {
   tags?: string[];
   createdAt?: string;
   updatedAt?: string;
+  /** Índice dentro de un mazo. 0 es la primera tarjeta. */
+  position?: number | null;
+}
+
+export interface ReorderFlashcardsRequest {
+  flashcardIds: string[];
 }
 
 export interface CreateDeckRequest {
   name: string;
   description?: string;
   tags?: string[];
+  cover?: DeckCover;
 }
 
 export interface UpdateDeckRequest {
   name: string;
   description?: string;
   tags?: string[];
+  cover?: DeckCover;
 }
 
 export interface PatchDeckRequest {
   name?: string;
   description?: string;
   tags?: string[];
+  cover?: DeckCover;
 }
 
 export interface CreateFlashcardRequest {
@@ -52,6 +71,7 @@ export interface UpdateFlashcardRequest {
 export interface PatchFlashcardRequest {
   front?: string;
   back?: string;
+  tags?: string[];
 }
 
 export interface ErrorResponse {

@@ -1,4 +1,6 @@
-import { API_BASE_URL, API_TIMEOUT_MS } from '@/constants/api';
+import { API_TIMEOUT_MS } from '@/constants/api';
+import { markServerOffline, markServerOnline } from '@/services/server-reachability';
+import { getApiBaseUrl } from '@/services/server-url';
 import type { ErrorResponse } from '@/types/api';
 
 export class ApiError extends Error {
@@ -28,12 +30,18 @@ interface RequestOptions {
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) {
+    markServerOffline();
+    throw new ConnectionError();
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
+    response = await fetch(`${baseUrl}${path}`, {
       method: options.method ?? 'GET',
       headers: {
         Accept: 'application/json',
@@ -43,10 +51,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       signal: controller.signal,
     });
   } catch {
+    markServerOffline();
     throw new ConnectionError();
   } finally {
     clearTimeout(timeout);
   }
+
+  markServerOnline();
 
   if (response.status === 204) {
     return undefined as T;
