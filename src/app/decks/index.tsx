@@ -14,7 +14,7 @@ import { DeckCard } from '@/components/deck-card';
 import { DeckModeSwitch, type DeckMode } from '@/components/deck-mode-switch';
 import { ErrorView } from '@/components/error-view';
 import { IconButton } from '@/components/icon-button';
-import { PlusIcon } from '@/components/icons';
+import { NewDeckIcon } from '@/components/icons';
 import { ConfirmDeleteDialog, LIST_ACTION_BAR_INSET, ListActionBar } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
 import { TagAssignScreen } from '@/components/tag-assign-screen';
@@ -107,7 +107,7 @@ export default function DecksScreen() {
         <View style={styles.headerActions}>
           <IconButton
             key={createButtonKey}
-            icon={PlusIcon}
+            icon={NewDeckIcon}
             accessibilityLabel="Crear mazo"
             onPress={() => router.push('/decks/new')}
           />

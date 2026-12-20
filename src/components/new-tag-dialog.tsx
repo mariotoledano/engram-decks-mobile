@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
 
 import type { FilterChip } from '@/components/filter-chip-box';
-import { PlusIcon } from '@/components/icons';
+import { NewTagIcon } from '@/components/icons';
 import { PrimaryButton } from '@/components/primary-button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -17,7 +17,7 @@ export function newTagChip(): FilterChip {
     label: 'Nueva etiqueta',
     selected: false,
     accessibilityLabel: 'Nueva etiqueta',
-    Icon: PlusIcon,
+    Icon: NewTagIcon,
   };
 }
 

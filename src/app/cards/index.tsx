@@ -16,7 +16,7 @@ import { ErrorView } from '@/components/error-view';
 import { FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
 import { FlashcardRow } from '@/components/flashcard-row';
 import { IconButton } from '@/components/icon-button';
-import { DeckIcon, PlusIcon, TagIcon } from '@/components/icons';
+import { DeckIcon, NewCardIcon, TagIcon } from '@/components/icons';
 import { ConfirmDeleteDialog, LIST_ACTION_BAR_INSET, ListActionBar } from '@/components/list-action-bar';
 import { PrimaryButton } from '@/components/primary-button';
 import { TagAssignScreen } from '@/components/tag-assign-screen';
@@ -206,7 +206,7 @@ export default function CardsScreen() {
         <View style={styles.headerActions}>
           <IconButton
             key={createButtonKey}
-            icon={PlusIcon}
+            icon={NewCardIcon}
             accessibilityLabel="Crear tarjeta"
             onPress={() => router.push('/cards/new')}
           />

@@ -144,6 +144,68 @@ export function PlusIcon({ color, size = 20 }: IconProps) {
   );
 }
 
+export function NewCardIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x="3.1"
+        y="2.9"
+        width="10.8"
+        height="14.4"
+        rx="1.8"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+      />
+      <Path d="M18.95 13.55v8.3" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M14.8 17.7h8.3" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function NewDeckIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M7.5 6.15V4.65c0-.85.68-1.52 1.52-1.52h6.15c.85 0 1.52.68 1.52 1.52v6.85c0 .85-.68 1.52-1.52 1.52h-1.15"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Rect
+        x="2.9"
+        y="6.35"
+        width="10.7"
+        height="11.3"
+        rx="1.8"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+      />
+      <Path d="M18.95 13.7v8.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M14.85 17.8h8.2" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+export function NewTagIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M7.15 4.85h6.35c.9 0 1.6.7 1.6 1.6v8.7c0 .9-.7 1.6-1.6 1.6H7.15L3.35 11.4 7.15 4.85Z"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <Circle cx="8.45" cy="11.4" r="1.05" stroke={color} strokeWidth={STROKE} />
+      <Path d="M18.55 12.85v7.5" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+      <Path d="M14.8 16.6h7.5" stroke={color} strokeWidth={STROKE} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 export function MinusIcon({ color, size = 20 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
