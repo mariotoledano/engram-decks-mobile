@@ -70,6 +70,20 @@ export function SearchIcon({ color, size = 20 }: IconProps) {
   );
 }
 
+export function FilterIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M4.6 5.5h14.8L13.65 12.35v5.2l-3.3 1.9v-7.1L4.6 5.5Z"
+        stroke={color}
+        strokeWidth={STROKE}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
 export function ArrowLeftIcon({ color, size = 20 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

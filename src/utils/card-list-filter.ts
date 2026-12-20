@@ -1,5 +1,7 @@
 import type { Deck } from '@/types/api';
 
+export type CardListFilterKind = 'tags' | 'decks';
+
 export interface CardListFilter {
   tags: string[];
   decks: Deck[];
@@ -15,6 +17,7 @@ const EMPTY: CardListFilter = {
 };
 
 let draft: CardListFilter = EMPTY;
+let draftKind: CardListFilterKind = 'tags';
 let revision = 0;
 let committed: { revision: number; filter: CardListFilter } | null = null;
 
@@ -27,12 +30,17 @@ function copyFilter(filter: CardListFilter): CardListFilter {
   };
 }
 
-export function openCardListFilter(current: CardListFilter): void {
+export function openCardListFilter(current: CardListFilter, kind: CardListFilterKind): void {
   draft = copyFilter(current);
+  draftKind = kind;
 }
 
 export function readCardListFilterDraft(): CardListFilter {
   return copyFilter(draft);
+}
+
+export function readCardListFilterKind(): CardListFilterKind {
+  return draftKind;
 }
 
 export function commitCardListFilter(next: CardListFilter): number {

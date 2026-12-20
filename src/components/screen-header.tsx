@@ -1,5 +1,5 @@
 import type { NativeStackHeaderProps } from 'expo-router';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -13,6 +13,12 @@ import {
   getActiveLibraryName,
   subscribeActiveLibrary,
 } from '@/services/local/library-sync';
+import {
+  getServerReachability,
+  refreshServerReachability,
+  subscribeServerReachability,
+  type ServerReachability,
+} from '@/services/server-reachability';
 
 const BAR_HEIGHT = Platform.OS === 'ios' ? 44 : 64;
 const SUBTITLE_EXTRA = 18;
@@ -56,11 +62,7 @@ function ScreenHeaderView({ back, options }: NativeStackHeaderProps) {
             <ThemedText accessibilityRole="header" numberOfLines={1} style={[styles.title, options.headerTitleStyle]}>
               {title}
             </ThemedText>
-            {subtitle != null ? (
-              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                {subtitle}
-              </ThemedText>
-            ) : null}
+            {subtitle != null ? <HomeSourceSubtitleView subtitle={subtitle} /> : null}
           </View>
         ) : (
           <View style={styles.titleBlock} />
@@ -71,20 +73,71 @@ function ScreenHeaderView({ back, options }: NativeStackHeaderProps) {
   );
 }
 
-function useHomeSourceSubtitle(enabled: boolean): string | null {
+type HomeSourceSubtitle =
+  | { kind: 'library'; label: string }
+  | { kind: 'server'; reachability: ServerReachability };
+
+function useHomeSourceSubtitle(enabled: boolean): HomeSourceSubtitle | null {
   const mode = useSyncExternalStore(subscribeDataMode, getDataMode, getDataMode);
   const libraryName = useSyncExternalStore(
     subscribeActiveLibrary,
     activeLibraryLabel,
     activeLibraryLabel,
   );
+  const reachability = useSyncExternalStore(
+    subscribeServerReachability,
+    getServerReachability,
+    getServerReachability,
+  );
+
+  useEffect(() => {
+    if (!enabled || mode !== 'remote') {
+      return;
+    }
+    void refreshServerReachability();
+  }, [enabled, mode]);
+
   if (!enabled) {
     return null;
   }
   if (mode === 'remote') {
-    return 'Conectado al servidor';
+    return { kind: 'server', reachability };
   }
-  return libraryName != null ? `Biblioteca ${libraryName}` : 'Biblioteca';
+  return {
+    kind: 'library',
+    label: libraryName != null ? `Biblioteca activa: ${libraryName}` : 'Biblioteca activa',
+  };
+}
+
+function HomeSourceSubtitleView({ subtitle }: { subtitle: HomeSourceSubtitle }) {
+  const theme = useTheme();
+  if (subtitle.kind === 'library') {
+    return (
+      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+        {subtitle.label}
+      </ThemedText>
+    );
+  }
+
+  const online = subtitle.reachability === 'online';
+  const checking = subtitle.reachability === 'unknown';
+  const disconnected = subtitle.reachability === 'offline';
+  const dotColor = checking ? theme.textSecondary : online ? theme.moss : theme.danger;
+  const statusLabel = checking
+    ? 'Servidor, comprobando conexión'
+    : online
+      ? 'Servidor conectado'
+      : 'Servidor desconectado';
+  const statusText = disconnected ? 'Servidor (desconectado)' : 'Servidor';
+
+  return (
+    <View accessible accessibilityLabel={statusLabel} style={styles.serverStatus}>
+      <View style={[styles.serverDot, { backgroundColor: dotColor }]} />
+      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+        {statusText}
+      </ThemedText>
+    </View>
+  );
 }
 
 function activeLibraryLabel(): string | null {
@@ -111,6 +164,16 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     justifyContent: 'center',
+  },
+  serverStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+  },
+  serverDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   title: {
     fontSize: Platform.OS === 'ios' ? 17 : Platform.OS === 'android' ? 20 : 18,

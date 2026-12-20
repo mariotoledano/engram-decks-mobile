@@ -32,6 +32,27 @@ export function tagKey(tag: string): string {
   return tag.trim().toLowerCase();
 }
 
+export const MAX_TAG_LENGTH = 40;
+const TAG_PATTERN = /^[\p{L}\p{N} _-]+$/u;
+
+export function parseNewTag(raw: string): { tag: string } | { error: string } {
+  const tag = raw.trim();
+  if (tag.length === 0) {
+    return { error: 'Una etiqueta no puede estar vacía.' };
+  }
+  if (tag.length > MAX_TAG_LENGTH) {
+    return { error: 'Cada etiqueta puede tener como máximo 40 caracteres.' };
+  }
+  if (!TAG_PATTERN.test(tag)) {
+    return { error: 'Las etiquetas solo pueden incluir letras, números, espacios, guiones y guiones bajos.' };
+  }
+  return { tag: tag.toLowerCase() };
+}
+
+export function findTagByKey(tags: readonly string[], key: string): string | undefined {
+  return tags.find((tag) => tagKey(tag) === key);
+}
+
 function textRank(token: string, front: string, back: string): number | null {
   if (front.includes(token)) {
     return FRONT_RANK;

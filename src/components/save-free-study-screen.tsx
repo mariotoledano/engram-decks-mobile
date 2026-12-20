@@ -464,7 +464,7 @@ export function SaveFreeStudyScreen() {
       }
       draftDeckId.current = null;
       if (mounted.current) {
-        router.back();
+        router.dismissTo('/');
       }
     } catch (requestError) {
       if (!mounted.current && draftDeckId.current) {

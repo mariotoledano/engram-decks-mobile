@@ -1,4 +1,5 @@
 import { API_TIMEOUT_MS } from '@/constants/api';
+import { markServerOffline, markServerOnline } from '@/services/server-reachability';
 import { getApiBaseUrl } from '@/services/server-url';
 import type { ErrorResponse } from '@/types/api';
 
@@ -31,6 +32,7 @@ interface RequestOptions {
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const baseUrl = getApiBaseUrl();
   if (!baseUrl) {
+    markServerOffline();
     throw new ConnectionError();
   }
 
@@ -49,10 +51,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       signal: controller.signal,
     });
   } catch {
+    markServerOffline();
     throw new ConnectionError();
   } finally {
     clearTimeout(timeout);
   }
+
+  markServerOnline();
 
   if (response.status === 204) {
     return undefined as T;

@@ -137,7 +137,7 @@ export default function RootLayout() {
             <Stack.Screen
               name="cards/filters"
               options={{
-                title: 'Filtrar por etiquetas y mazos',
+                title: 'Filtrar',
                 headerBackVisible: false,
                 headerLeft: () => <BackLink />,
               }}

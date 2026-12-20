@@ -7,6 +7,7 @@ import { ErrorView } from '@/components/error-view';
 import { FilterChipBox, type FilterChip } from '@/components/filter-chip-box';
 import { DeckIcon, TagIcon } from '@/components/icons';
 import { LoadingView } from '@/components/loading-view';
+import { NEW_TAG_CHIP_KEY, NewTagDialog, newTagChip } from '@/components/new-tag-dialog';
 import { PrimaryButton } from '@/components/primary-button';
 import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
@@ -17,7 +18,7 @@ import { listTags } from '@/services/tags';
 import type { Deck } from '@/types/api';
 import { commitCatalogPicker, readCatalogPickerDraft, type PickedDeck } from '@/utils/catalog-picker';
 import { filterDecksByNameAndDescription } from '@/utils/decks';
-import { filterTagNames, tagKey } from '@/utils/flashcards';
+import { filterTagNames, findTagByKey, tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 export default function CatalogPickerScreen() {
@@ -28,10 +29,12 @@ export default function CatalogPickerScreen() {
   const [decks, setDecks] = useState<Deck[] | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>(initial.tags);
   const [selectedDecks, setSelectedDecks] = useState<PickedDeck[]>(initial.decks);
+  const [draftTags, setDraftTags] = useState<string[]>(initial.tags);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [creatingTag, setCreatingTag] = useState(false);
   const pickingTags = initial.kind === 'tags';
 
   useLayoutEffect(() => {
@@ -76,7 +79,11 @@ export default function CatalogPickerScreen() {
     void loadCatalog(loadedRef.current ? 'refresh' : 'initial');
   }, [loadCatalog]);
 
-  const matchingTags = useMemo(() => filterTagNames(tags ?? [], query), [tags, query]);
+  const availableTags = useMemo(
+    () => filterTagNames([...(tags ?? []), ...draftTags, ...selectedTags], ''),
+    [draftTags, selectedTags, tags],
+  );
+  const matchingTags = useMemo(() => filterTagNames(availableTags, query), [availableTags, query]);
   const matchingDecks = useMemo(() => filterDecksByNameAndDescription(decks ?? [], query), [decks, query]);
   const catalog = pickingTags ? tags : decks;
   const emptyLabel =
@@ -105,7 +112,7 @@ export default function CatalogPickerScreen() {
           accessibilityLabel: `Etiqueta ${tag}`,
           Icon: TagIcon,
         }));
-      return [...chosen, ...others];
+      return [...chosen, newTagChip(), ...others];
     }
 
     const selectedIds = new Set(selectedDecks.map((deck) => deck.id));
@@ -130,6 +137,15 @@ export default function CatalogPickerScreen() {
 
   const toggleTag = useCallback(
     (key: string) => {
+      if (key === NEW_TAG_CHIP_KEY) {
+        if (initial.max != null && selectedTags.length >= initial.max) {
+          setNotice(`Puedes asignar como máximo ${initial.max} etiquetas.`);
+          return;
+        }
+        setNotice(null);
+        setCreatingTag(true);
+        return;
+      }
       const alreadySelected = selectedTags.some((tag) => tagKey(tag) === key);
       if (!alreadySelected && initial.max != null && selectedTags.length >= initial.max) {
         setNotice(`Puedes asignar como máximo ${initial.max} etiquetas.`);
@@ -140,11 +156,28 @@ export default function CatalogPickerScreen() {
         if (current.some((tag) => tagKey(tag) === key)) {
           return current.filter((tag) => tagKey(tag) !== key);
         }
-        const tag = (tags ?? []).find((item) => tagKey(item) === key);
+        const tag = findTagByKey(availableTags, key);
         return tag ? [tag, ...current] : current;
       });
     },
-    [initial.max, selectedTags, tags],
+    [availableTags, initial.max, selectedTags],
+  );
+
+  const createTag = useCallback(
+    (tag: string) => {
+      const key = tagKey(tag);
+      const alreadySelected = selectedTags.some((item) => tagKey(item) === key);
+      if (!alreadySelected && initial.max != null && selectedTags.length >= initial.max) {
+        setCreatingTag(false);
+        setNotice(`Puedes asignar como máximo ${initial.max} etiquetas.`);
+        return;
+      }
+      setNotice(null);
+      setDraftTags((current) => (findTagByKey(current, key) ? current : [tag, ...current]));
+      setSelectedTags((current) => (current.some((item) => tagKey(item) === key) ? current : [tag, ...current]));
+      setCreatingTag(false);
+    },
+    [initial.max, selectedTags],
   );
 
   const toggleDeck = useCallback(
@@ -221,6 +254,14 @@ export default function CatalogPickerScreen() {
             <PrimaryButton label="Seleccionar" onPress={apply} />
             <PrimaryButton label="Volver" variant="secondary" onPress={() => router.back()} />
           </View>
+          {pickingTags && creatingTag ? (
+            <NewTagDialog
+              visible
+              existingTags={availableTags}
+              onClose={() => setCreatingTag(false)}
+              onCreate={createTag}
+            />
+          ) : null}
         </>
       )}
     </ThemedView>

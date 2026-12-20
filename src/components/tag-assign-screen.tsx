@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FilterChipBox, type FilterChip } from '@/components/filter-chip-box';
 import { ArrowLeftIcon, TagIcon } from '@/components/icons';
+import { NEW_TAG_CHIP_KEY, NewTagDialog, newTagChip } from '@/components/new-tag-dialog';
 import { PrimaryButton } from '@/components/primary-button';
 import { SearchField } from '@/components/search-field';
 import { ThemedText } from '@/components/themed-text';
@@ -12,7 +13,7 @@ import { HeaderBackIconSize, MaxContentWidth, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme';
 import { listTags } from '@/services/tags';
 import type { TagAssignChange } from '@/utils/assign-tags';
-import { filterTagNames, tagKey } from '@/utils/flashcards';
+import { filterTagNames, findTagByKey, tagKey } from '@/utils/flashcards';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
 interface TagAssignScreenProps {
@@ -42,9 +43,11 @@ export function TagAssignScreen({
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
+  const [creatingTag, setCreatingTag] = useState(false);
   const catalogTags = useMemo(
-    () => filterTagNames([...(catalog ?? []), ...assignedTags, ...selectedTags], ''),
-    [assignedTags, catalog, selectedTags],
+    () => filterTagNames([...(catalog ?? []), ...assignedTags, ...selectedTags, ...draftTags], ''),
+    [assignedTags, catalog, draftTags, selectedTags],
   );
   const matchingTags = useMemo(() => filterTagNames(catalogTags, query), [catalogTags, query]);
   const selectedTagKeys = useMemo(() => new Set(selectedTags.map(tagKey)), [selectedTags]);
@@ -52,16 +55,23 @@ export function TagAssignScreen({
     const rest = matchingTags.filter((tag) => !selectedTagKeys.has(tagKey(tag)));
     return [...selectedTags, ...rest];
   }, [matchingTags, selectedTagKeys, selectedTags]);
-  const chips = useMemo<FilterChip[]>(
-    () =>
-      visibleTags.map((tag) => ({
+  const chips = useMemo<FilterChip[]>(() => {
+    const chosen = selectedTags.map((tag) => ({
+      key: tagKey(tag),
+      label: tag,
+      selected: true,
+      accessibilityLabel: `Etiqueta ${tag}`,
+    }));
+    const others = visibleTags
+      .filter((tag) => !selectedTagKeys.has(tagKey(tag)))
+      .map((tag) => ({
         key: tagKey(tag),
         label: tag,
-        selected: selectedTagKeys.has(tagKey(tag)),
+        selected: false,
         accessibilityLabel: `Etiqueta ${tag}`,
-      })),
-    [selectedTagKeys, visibleTags],
-  );
+      }));
+    return [...chosen, newTagChip(), ...others];
+  }, [selectedTagKeys, selectedTags, visibleTags]);
   const emptyLabel =
     catalog === null && catalogTags.length === 0
       ? 'Cargando etiquetas…'
@@ -84,6 +94,8 @@ export function TagAssignScreen({
       initialTags.current = initial;
       setQuery('');
       setSelectedTags(initial);
+      setDraftTags(initial);
+      setCreatingTag(false);
       void loadTags();
     }
     wasVisible.current = visible;
@@ -93,15 +105,23 @@ export function TagAssignScreen({
     if (busy) {
       return;
     }
+    if (creatingTag) {
+      setCreatingTag(false);
+      return;
+    }
     onClose();
-  }, [busy, onClose]);
+  }, [busy, creatingTag, onClose]);
 
   const toggleTag = useCallback(
     (key: string) => {
       if (busy) {
         return;
       }
-      const tag = selectedTags.find((item) => tagKey(item) === key) ?? visibleTags.find((item) => tagKey(item) === key);
+      if (key === NEW_TAG_CHIP_KEY) {
+        setCreatingTag(true);
+        return;
+      }
+      const tag = findTagByKey(selectedTags, key) ?? findTagByKey(visibleTags, key);
       if (!tag) {
         return;
       }
@@ -111,6 +131,19 @@ export function TagAssignScreen({
       );
     },
     [busy, selectedTags, visibleTags],
+  );
+
+  const createTag = useCallback(
+    (tag: string) => {
+      if (busy) {
+        return;
+      }
+      const key = tagKey(tag);
+      setDraftTags((current) => (findTagByKey(current, key) ? current : [...current, tag]));
+      setSelectedTags((current) => (current.some((item) => tagKey(item) === key) ? current : [...current, tag]));
+      setCreatingTag(false);
+    },
+    [busy],
   );
 
   const save = useCallback(() => {
@@ -159,14 +192,20 @@ export function TagAssignScreen({
             accessibilityLabel="Buscar etiquetas"
             clearLabel="Borrar búsqueda de etiquetas"
           />
+          {catalogError ? (
+            <View style={styles.banner}>
+              <ThemedText>{catalogError}</ThemedText>
+              <Pressable accessibilityRole="button" onPress={() => void loadTags()}>
+                <ThemedText type="linkPrimary">Reintentar</ThemedText>
+              </Pressable>
+            </View>
+          ) : null}
           <FilterChipBox
             fill
             chips={chips}
             Icon={TagIcon}
             emptyLabel={emptyLabel}
-            error={chips.length === 0 ? catalogError : null}
             onPress={toggleTag}
-            onRetry={() => void loadTags()}
           />
           {error ? <ThemedText themeColor="danger">{error}</ThemedText> : null}
         </View>
@@ -174,6 +213,15 @@ export function TagAssignScreen({
           <PrimaryButton label="Guardar" loading={busy} onPress={save} />
           <PrimaryButton label="Volver" variant="secondary" disabled={busy} onPress={close} />
         </View>
+        {creatingTag ? (
+          <NewTagDialog
+            hosted
+            visible
+            existingTags={catalogTags}
+            onClose={() => setCreatingTag(false)}
+            onCreate={createTag}
+          />
+        ) : null}
       </ThemedView>
     </Modal>
   );
@@ -216,6 +264,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: Spacing.three,
     gap: Spacing.three,
+  },
+  banner: {
+    gap: Spacing.two,
   },
   footer: {
     width: '100%',

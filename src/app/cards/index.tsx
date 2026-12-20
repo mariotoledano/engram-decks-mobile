@@ -2,7 +2,6 @@ import { router, useFocusEffect, useNavigation, type Href } from 'expo-router';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
-  Platform,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,7 +11,7 @@ import {
 } from 'react-native';
 
 import { CardModeSwitch, type CardMode } from '@/components/card-mode-switch';
-import { AddChipButton } from '@/components/chip-picker';
+import { FilterChipAction, FilterPromptButton } from '@/components/chip-picker';
 import { ErrorView } from '@/components/error-view';
 import { FilterChipButton, type FilterChip } from '@/components/filter-chip-box';
 import { FlashcardRow } from '@/components/flashcard-row';
@@ -47,7 +46,11 @@ import {
   tagKey,
   tagsFromFlashcards,
 } from '@/utils/flashcards';
-import { openCardListFilter, readCommittedCardListFilter } from '@/utils/card-list-filter';
+import {
+  openCardListFilter,
+  readCommittedCardListFilter,
+  type CardListFilterKind,
+} from '@/utils/card-list-filter';
 import { EMPTY_SELECTION, includeSelected } from '@/utils/pinned-selection';
 import { requestErrorMessage } from '@/utils/request-feedback';
 
@@ -170,7 +173,7 @@ export default function CardsScreen() {
     }),
     [unlinkedOnly],
   );
-  const selectedChips = useMemo<FilterChip[]>(
+  const selectedTagChips = useMemo<FilterChip[]>(
     () => [
       ...(untaggedOnly ? [untaggedChip] : []),
       ...selectedTags.map((tag) => ({
@@ -180,6 +183,11 @@ export default function CardsScreen() {
         accessibilityLabel: `Etiqueta ${tag}`,
         Icon: TagIcon,
       })),
+    ],
+    [selectedTags, untaggedChip, untaggedOnly],
+  );
+  const selectedDeckChips = useMemo<FilterChip[]>(
+    () => [
       ...(unlinkedOnly ? [unlinkedChip] : []),
       ...selectedDecks.map((deck) => ({
         key: `deck:${deck.id}`,
@@ -189,7 +197,7 @@ export default function CardsScreen() {
         Icon: DeckIcon,
       })),
     ],
-    [selectedDecks, selectedTags, unlinkedChip, unlinkedOnly, untaggedChip, untaggedOnly],
+    [selectedDecks, unlinkedChip, unlinkedOnly],
   );
 
   useLayoutEffect(() => {
@@ -527,15 +535,21 @@ export default function CardsScreen() {
     void loadCards(cardsRef.current === null ? 'initial' : 'refresh');
   }, [loadCards]);
 
-  const openFilters = useCallback(() => {
-    openCardListFilter({
-      tags: selectedTags,
-      decks: selectedDecks,
-      untaggedOnly,
-      unlinkedOnly,
-    });
-    router.push('/cards/filters' as Href);
-  }, [selectedDecks, selectedTags, unlinkedOnly, untaggedOnly]);
+  const openFilters = useCallback(
+    (kind: CardListFilterKind) => {
+      openCardListFilter(
+        {
+          tags: selectedTags,
+          decks: selectedDecks,
+          untaggedOnly,
+          unlinkedOnly,
+        },
+        kind,
+      );
+      router.push('/cards/filters' as Href);
+    },
+    [selectedDecks, selectedTags, unlinkedOnly, untaggedOnly],
+  );
 
   const listHeader =
     filtering || error ? (
@@ -573,27 +587,21 @@ export default function CardsScreen() {
               clearLabel="Borrar búsqueda de tarjetas"
             />
             <View style={styles.filterRow}>
-              {selectedChips.map((chip) => (
+              {selectedTagChips.map((chip) => (
                 <FilterChipButton key={chip.key} chip={chip} Icon={TagIcon} onPress={toggleSource} />
               ))}
-              {selectedChips.length > 0 ? (
-                <AddChipButton label="Filtrar por etiquetas y mazos" onPress={openFilters} />
+              {selectedTagChips.length > 0 ? (
+                <FilterChipAction label="Filtrar por etiquetas" onPress={() => openFilters('tags')} />
               ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Filtrar por etiquetas y mazos"
-                  onPress={openFilters}
-                  style={({ pressed }) => [
-                    styles.promptChip,
-                    {
-                      borderColor: theme.line,
-                      backgroundColor: pressed ? theme.backgroundSelected : theme.background,
-                    },
-                    Platform.OS === 'web' ? styles.webPointer : null,
-                  ]}>
-                  <PlusIcon color={theme.textSecondary} size={16} />
-                  <ThemedText type="small">Filtrar por etiquetas y mazos</ThemedText>
-                </Pressable>
+                <FilterPromptButton label="Filtrar por etiquetas" onPress={() => openFilters('tags')} />
+              )}
+              {selectedDeckChips.map((chip) => (
+                <FilterChipButton key={chip.key} chip={chip} Icon={DeckIcon} onPress={toggleSource} />
+              ))}
+              {selectedDeckChips.length > 0 ? (
+                <FilterChipAction label="Filtrar por mazos" onPress={() => openFilters('decks')} />
+              ) : (
+                <FilterPromptButton label="Filtrar por mazos" onPress={() => openFilters('decks')} />
               )}
             </View>
           </ThemedView>
@@ -712,19 +720,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.two,
-  },
-  promptChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.one,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingVertical: Spacing.one,
-    paddingLeft: Spacing.two,
-    paddingRight: Spacing.three,
-  },
-  webPointer: {
-    cursor: 'pointer',
   },
   listFlex: {
     flex: 1,
